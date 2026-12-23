@@ -4,3 +4,14 @@ What the binary revealed, as it is learned - the compiler (the ELF's
 `.comment` section), middleware (RCS `$Id:` strings), the SDK version, the VU
 regions, and then each subsystem the port had to understand (its menus, its
 camera, its streaming, ...), with the addresses and how they were found.
+
+## Translations kept by hand
+
+Several overlays load different code at the same addresses (the front end's
+0x008B2778-0x008B4A60, for one), and `port.py` lifts run-time code from the last
+RAM dump only. Regenerating therefore replaces a translation that was right for
+another screen, and it deletes anything edited in `build/port/generated/`. The
+46 functions lifted or corrected by hand up to 2026-12-18 are in
+`src/lifted/manual_*.cpp`, which generate() leaves alone, and `config/names.csv`
+says where each came from. Like the rest of `src/`, those files hold the game's
+code and stay out of Git. A hand fix goes there, never into `generated/`.

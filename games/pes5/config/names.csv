@@ -1,0 +1,47 @@
+address,name,source
+0x00110608,save frontend dependency (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_module_init.cpp
+0x00110E98,save frontend dependency (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_module_init.cpp
+0x0012A110,save frontend dependency (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_dependencies.cpp
+0x0012A170,save frontend dependency (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_dependencies.cpp
+0x0012D8E0,save frontend dependency (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_dependencies.cpp
+0x0012DA60,save frontend dependency (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_dependencies.cpp
+0x0012E000,save frontend dependency (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_dependencies.cpp
+0x0012E6F0,save frontend dependency (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_dependencies.cpp
+0x0012E740,save frontend dependency (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_dependencies.cpp
+0x0012EA30,save frontend dependency (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_dependencies.cpp
+0x001CD650,save frontend dependency (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_module_init.cpp
+0x001D4C10,save frontend dependency (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_module_init.cpp
+0x001D4CA0,save frontend dependency (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_module_init.cpp
+0x001D7B10,save frontend dependency (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_module_init.cpp
+0x001D7D40,save frontend dependency (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_module_init.cpp
+0x001D7EB0,save frontend dependency (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_module_init.cpp
+0x001E1490,save scene update (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_00603980.cpp
+0x001F4250,found at run time,added by Codex from a RAM capture (2026-11-12): src/lifted/manual_001F4250.cpp
+0x001F42A0,found at run time,added by Codex from a RAM capture (2026-11-12): src/lifted/manual_001F42A0.cpp
+0x001F4750,found at run time,added by Codex from a RAM capture (2026-11-12): src/lifted/manual_001F4750.cpp
+0x00269F60,found at run time,added by Codex from a RAM capture (2026-11-12): src/lifted/manual_00269F60.cpp
+0x005ED330,overlay variants selected by signature,overlay variants checked by Codex (2026-12-17): src/lifted/manual_005ED330.cpp
+0x00603760,save frontend overlay (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_00603980.cpp
+0x00603980,save frontend overlay (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_00603980.cpp
+0x006075A0,save frontend overlay (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_00603980.cpp
+0x00607930,save frontend overlay (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_00603980.cpp
+0x00608080,save frontend overlay (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_00603980.cpp
+0x00608290,save frontend overlay (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_00603980.cpp
+0x008B2778,found at run time,added by Codex from a RAM capture (2026-11-12): src/lifted/manual_008B2778.cpp
+0x008B2830,found at run time,Codex's build of 2026-11-11 - the generator now lifts another overlay copy: src/lifted/manual_008B2830.cpp
+0x008B2AB0,copy of 0x01D8CCD0,re-lifted by Codex from a RAM capture (2026-11-12): src/lifted/manual_008B2AB0.cpp
+0x008B2AE0,copy of 0x01D8CD00,re-lifted by Codex from a RAM capture (2026-11-12): src/lifted/manual_008B2AE0.cpp
+0x008B2CB0,overlay-specific runtime code,overlay variants checked by Codex (2026-12-17): src/lifted/manual_008B2CB0.cpp
+0x008B3578,found at run time,added by Codex from a RAM capture (2026-11-12): src/lifted/manual_008B3578.cpp
+0x008B38B0,found at run time,re-lifted by Codex from a RAM capture (2026-11-12): src/lifted/manual_008B38B0.cpp
+0x008B3BB0,found at run time,Codex's build of 2026-11-11 - the generator now lifts another overlay copy: src/lifted/manual_008B3BB0.cpp
+0x008B45C0,found at run time,Codex's build of 2026-11-11 - the generator now lifts another overlay copy: src/lifted/manual_008B45C0.cpp
+0x008B4600,found at run time,Codex's build of 2026-11-11 - the generator now lifts another overlay copy: src/lifted/manual_008B4600.cpp
+0x008B49E0,found at run time,added by Codex from a RAM capture (2026-11-12): src/lifted/manual_008B49E0.cpp
+0x008B4A60,found at run time,added by Codex from a RAM capture (2026-11-12): src/lifted/manual_008B4A60.cpp
+0x00CECBA0,save frontend overlay (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_module.cpp
+0x00CECD30,save frontend overlay (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_module_init.cpp
+0x00CED560,save frontend overlay (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_module_init.cpp
+0x00CEE1F0,save frontend overlay (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_module.cpp
+0x00CF51D0,save frontend overlay (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_module.cpp
+0x00CF5940,save frontend overlay (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_module.cpp
