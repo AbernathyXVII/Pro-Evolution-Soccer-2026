@@ -47,7 +47,9 @@ struct RpcServerEntry {
 struct Thread {
     u32 id = 0;
     Context c;
+    u32 attr = 0, option = 0;
     s32 priority = 0;
+    s32 initial_priority = 0;
     u64 queued = 0;                 // when it became ready, for FIFO among equals
     bool ready = false;
     Wait wait = Wait::Dormant;
@@ -57,7 +59,7 @@ struct Thread {
     bool interrupts_off = false;    // CpuSuspendIntr/CpuDisableIntr: its quantum runs on (Execute)
     u64 blocked_us = 0;             // when it last began to wait (Block)
     u64 until_us = 0;               // DelayThread
-    u32 entry = 0, stack = 0, stack_size = 0;
+    u32 entry = 0, stack = 0, stack_size = 0, gp = 0;
     RpcRequest serving;             // the RPC request its server function is running
     u32 rpc_queue = 0;              // the queue it serves (sceSifRpcLoop)
 };
@@ -136,6 +138,11 @@ struct Vm {
     std::map<u32, RpcServerEntry> rpc_servers;            // server address -> entry
     std::map<u32, u32> rpc_queues;                        // queue address -> thread
     std::map<u32, std::deque<RpcRequest>> rpc_pending;    // queue address -> requests
+    // Direct-register IOP modules, unlike the SDK libraries, configure the
+    // SSBUS and SPU2 themselves.  These windows preserve that register state;
+    // the sound service supplies the host-side playback behaviour.
+    u8 ssbus[0x800] = {};       // physical 0x1F801000..0x1F8017FF
+    u8 spu2[0x2000] = {};       // physical 0x1F900000..0x1F901FFF
     u32 command_buffer = 0;                      // where arriving packets are put (the host's)
     u32 handler_table = 0;                       // sceSifSetCmdBuffer's, for its answer
     u64 instructions = 0;
@@ -153,6 +160,10 @@ struct Vm {
             const u32 offset = physical & (kRamSize - 1);
             if (offset + size <= kRamSize) return ram + offset;
         }
+        if (physical >= 0x1F801000u && physical - 0x1F801000u + size <= sizeof ssbus)
+            return ssbus + (physical - 0x1F801000u);
+        if (physical >= 0x1F900000u && physical - 0x1F900000u + size <= sizeof spu2)
+            return spu2 + (physical - 0x1F900000u);
         return nullptr;
     }
     u32 Read(u32 address, u32 size) {

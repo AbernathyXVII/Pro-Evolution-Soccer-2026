@@ -2641,8 +2641,12 @@ bool StartGpuRenderer(std::string* error, GpuMode, bool) {
     if (error) *error = "built without the GPU renderer (PS2HOST_VULKAN)";
     return false;
 }
+u64 GpuBusyMicroseconds() { return 0; }
+bool GpuPrimary() { return false; }
 void GpuSetScale(u32) {}
 void GpuShadowFrame(gs::u64, const std::string&) {}
+void GpuCaptureBegin(u64, const std::string&) {}
+std::string GpuCaptureScreen(const std::string&) { return "no GPU"; }
 std::string GpuShadowSummary() { return ""; }
 
 #endif

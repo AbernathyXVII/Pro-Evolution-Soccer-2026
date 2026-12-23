@@ -39,6 +39,10 @@ DEFAULTS = {
     "status": "config/functions.csv",
     "layout": {},
     "vu_regions": [],
+    # Per-game settings a non-interactive `port.py run` must pass explicitly.
+    # They make a discovery run exercise the same compatibility policy as a
+    # normal no-arguments Windows launch without changing generic host defaults.
+    "run_settings": {},
     "overlay": None,
     "overlays": [],
 }
@@ -63,6 +67,8 @@ class Game:
     base: "Game | None" = None
     # A game's: the directories of its overlays, relative to its own.
     overlays: list = dataclasses.field(default_factory=list)
+    # A game's host settings for scripted/discovery runs only.
+    run_settings: dict = dataclasses.field(default_factory=dict)
 
     def path(self, relative: str) -> str:
         return os.path.normpath(os.path.join(self.directory, relative))
@@ -115,7 +121,8 @@ def load(directory: str) -> Game:
                 vu_regions=[tuple(_number(v) for v in pair) for pair in values["vu_regions"]],
                 code_ranges=[tuple(_number(v) for v in pair)
                              for pair in (values["overlay"] or {}).get("code", [])],
-                base=base, overlays=list(values["overlays"]))
+                base=base, overlays=list(values["overlays"]),
+                run_settings=dict(values["run_settings"]))
     configure_layout(game)
     return game
 

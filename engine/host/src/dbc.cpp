@@ -128,6 +128,43 @@ bindings::Table& GameTable() {
     return table;
 }
 
+// The controller's default is its normal DualShock 2 layout.  Keeping this
+// as a table makes the PC menu's remaps persistent just like the keyboard's.
+bindings::Table ControllerDefaults() {
+    bindings::Table t{};
+    for (int i = 0; i < bindings::kInputs; ++i) t.physical[i] = i;
+    return t;
+}
+
+bindings::Table& GameControllerTable() {
+    static bindings::Table table = bindings::Load(bindings::Device::kController, "game", ControllerDefaults());
+    return table;
+}
+
+// Put the physical controller through the player's generic mapping before a
+// port's optional controller filter sees it.  Sticks retain their axes; the
+// two triggers retain their analogue travel when they are exchanged.
+void ApplyGameControllerBindings(HostPadState* pad) {
+    const HostPadState physical = *pad;
+    HostPadState mapped = physical;
+    mapped.buttons = 0;
+    std::fill(std::begin(mapped.pressure), std::end(mapped.pressure), u8(0));
+    mapped.l2 = mapped.r2 = 0;
+    const bindings::Table& table = GameControllerTable();
+    for (int input = 0; input < bindings::kInputs; ++input) {
+        const int source = table.physical[input];
+        if (source < 0 || source >= bindings::kInputs) continue;
+        if (physical.buttons & (1u << source)) mapped.buttons |= u16(1u << input);
+        u8 pressure = physical.pressure[source];
+        if (source == bindings::kL2) pressure = std::max(pressure, physical.l2);
+        if (source == bindings::kR2) pressure = std::max(pressure, physical.r2);
+        mapped.pressure[input] = pressure;
+        if (input == bindings::kL2) mapped.l2 = pressure;
+        if (input == bindings::kR2) mapped.r2 = pressure;
+    }
+    *pad = mapped;
+}
+
 // Scripted presses (--press): (input, first frame, last frame, pressure), and
 // the scripted controller pressing it (--press padN:..., N from 1), or 0: the
 // player's own presses, on port 0 whoever drives it.
@@ -259,6 +296,7 @@ void PadData(u32 port, u8* data) {
     bool sticks = false;
     for (std::size_t n = 0; n < pads.size(); ++n) {
         HostPadState& p = pads[n];
+        ApplyGameControllerBindings(&p);
         p.port = u8(port);
         controller_held |= p.buttons;
         for (int i = 0; i < 4; ++i) sticks = sticks || std::abs(int(p.sticks[i]) - 0x80) > 0x50;
@@ -483,12 +521,24 @@ std::vector<u8> Padman(u32 /*procedure*/, const std::vector<u8>& request) {
     std::vector<u8> answer(request.size() < 0x80 ? 0x80 : request.size(), 0);
     std::copy(request.begin(), request.end(), answer.begin());
     const u32 command = At(request, 0);
+    static const bool pad_rpc_log = std::getenv("PS2HOST_PAD_RPC_LOG") != nullptr;
+    if (pad_rpc_log)
+        std::fprintf(stderr, "[padman] command %02X args %08X %08X %08X %08X %08X\n", unsigned(command),
+                     unsigned(At(request, 4)), unsigned(At(request, 8)), unsigned(At(request, 0xC)),
+                     unsigned(At(request, 0x10)), unsigned(At(request, 0x14)));
     switch (command) {
         case 0x12:
             Put(answer, 0xC, 0x0400);
             return answer;
         case 0x10: case 0x0F:
             Put(answer, 0xC, 1);
+            return answer;
+        // PAD_RPCCMD_SET_ACTALIGN_NEW.  Unlike the common padResult, this
+        // command returns a padModeResult: its result is the sixth word.
+        // PES 5 waits for this exact success value before leaving its input
+        // configuration state and beginning to read button reports.
+        case 0x08:
+            Put(answer, 0x14, 1);
             return answer;
         case 0x01: {
             PadArea p;
@@ -545,6 +595,7 @@ void PadmanFrame() {
         m.Write(f + 0x52, 7, 2);                         // DualShock
         m.Write(f + 0x64, 2, 1);
         m.Write(f + 0x65, kPadmanMode, 1);
+        m.Write(f + 0x67, 1, 1);                         // buttonDataReady: this report is valid
         m.Write(f + 0x68, 2, 1);
         m.Write(f + 0x69, 1, 1);
         m.Write(f + 0x6A, 2, 1);
@@ -762,6 +813,13 @@ const Table& GameKeys() { return GameTable(); }
 void SetGameKey(int input, int vk) {
     Bind(GameTable(), input, vk);
     Save(Device::kKeyboard, "game", GameTable());
+}
+
+const Table& GameController() { return GameControllerTable(); }
+
+void SetGameController(int input, int button) {
+    Bind(GameControllerTable(), input, button);
+    Save(Device::kController, "game", GameControllerTable());
 }
 
 bool PortMapsKeyboard() { return g_keyboard_mapper != nullptr; }

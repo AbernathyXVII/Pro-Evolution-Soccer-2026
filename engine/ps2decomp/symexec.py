@@ -1387,8 +1387,8 @@ def vu_written(ins) -> set:
 
 
 # Instructions that write an upper half, for the loop analysis: (mnemonic -> field).
-QUAD_WRITERS = {"lq": "rt", "pcpyld": "rd", "pcpyud": "rd", "por": "rd", "pand": "rd",
-                "pxor": "rd", "pnor": "rd"}
+QUAD_WRITERS = {"lq": "rt", "pcpyld": "rd", "pcpyud": "rd", "prot3w": "rd", "por": "rd",
+                "pand": "rd", "pxor": "rd", "pnor": "rd"}
 
 
 # Where a call's float result is read from: $f0, as CallResult.register.
@@ -1670,6 +1670,14 @@ def _apply_quad(regs: dict, ins, get) -> None:
         low, high = get(rt), get(rs)
     elif m == "pcpyud":
         low, high = _upper_or_zero(get, rs), _upper_or_zero(get, rt)
+    elif m == "prot3w":
+        # The 128-bit lane order is A0,A1,A2,A3; result is A1,A2,A0,A3.
+        # Keeping the two halves separate mirrors the runtime representation.
+        source_low, source_high = get(rt), _upper_or_zero(get, rt)
+        low = Binary("or", Binary("dshr", source_low, Const(32)),
+                     Binary("dshl", source_high, Const(32)))
+        high = Binary("or", Binary("and", source_low, Const(MASK32)),
+                      Binary("and", source_high, Const(0xFFFFFFFF00000000)))
     else:
         op = {"por": "or", "pand": "and", "pxor": "xor", "pnor": "or"}[m]
         low = Binary(op, get(rs), get(rt))
@@ -1700,7 +1708,7 @@ def _apply(regs: dict, ins, get, epoch: int = 0) -> None:
             regs[upper(ins.rt)] = Load(address_of(Binary("add", address, Const(8))), 8, False,
                                        epoch)
         return
-    if m in ("pcpyld", "pcpyud", "por", "pand", "pxor", "pnor"):
+    if m in ("pcpyld", "pcpyud", "prot3w", "por", "pand", "pxor", "pnor"):
         _apply_quad(regs, ins, get)
         return
     if ins.raw >> 26 == 0x12:

@@ -48,6 +48,9 @@ public:
 
     /* Where `size` bytes at `address` live, or null if they span no memory. */
     u8* Translate(u32 address, u32 size);
+    /* A zero-filled, guest-virtual region outside the fixed hardware windows.
+       The ELF loader uses this for a program's no-data PT_LOAD reservations. */
+    u8* MapZeroed(u32 address, u32 size);
 
     u64 Read(u32 address, u32 size);
     void Write(u32 address, u64 value, u32 size);
@@ -83,7 +86,12 @@ public:
     std::map<u32, u64> RegisterCounts(bool written) const;
 
 private:
+    struct MappedRegion {
+        u32 address;
+        std::vector<u8> bytes;
+    };
     std::vector<u8> rdram_, scratchpad_, ee_registers_, vu_memory_, gs_registers_, iop_ram_, bios_;
+    std::vector<MappedRegion> mapped_;
     std::vector<ReadHook> read_hooks_;      /* per register word, both windows */
     std::vector<WriteHook> write_hooks_;
     std::vector<u64> read_counts_, write_counts_;   /* per register word, as the hooks */

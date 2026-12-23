@@ -54,6 +54,10 @@ public:
     bool Find(const std::string& path, File* out);
     /* A whole file's bytes (a path as Find takes it); false if it is not there. */
     bool ReadFile(const std::string& path, std::vector<u8>* out);
+    /* If `path` is absent, look up `fallback` instead.  The requested path
+       always wins, so a port can accommodate a known variant of its disc
+       without changing images that contain the original file. */
+    void AddFallback(const std::string& path, const std::string& fallback);
     /* The executable the console boots: SYSTEM.CNF's BOOT2 line, as a path on
        the disc ("\\SLUS_210.50;1"); "" when the image has none (not a PS2 disc). */
     std::string BootPath();
@@ -84,6 +88,7 @@ private:
     bool SectorAt(u32 lsn, u8* out);
     u8* Patch(u32 lsn);
     std::vector<Overlaid> files_;
+    std::vector<std::pair<std::string, std::string>> fallbacks_;
     std::vector<std::pair<u32, std::vector<u8>>> patched_;     // (lsn, 2048 bytes), few
     u32 next_virtual_ = 0;
     bool opening_ = false;

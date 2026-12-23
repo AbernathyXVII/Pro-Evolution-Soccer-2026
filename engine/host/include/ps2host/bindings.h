@@ -74,6 +74,12 @@ void Bind(Table& table, int input, int physical);
 const Table& GameKeys();
 /* `input` bound to the key `vk` there: swapped, saved. */
 void SetGameKey(int input, int vk);
+/* The engine's controller mapping for a port without its own controls.  Its
+   defaults keep each DualShock 2 input in the controller's corresponding
+   place; its context is "game", alongside GameKeys(). */
+const Table& GameController();
+/* `input` bound to controller button `button` there: swapped, saved. */
+void SetGameController(int input, int button);
 /* Whether the port maps the keyboard itself (its own controls). */
 bool PortMapsKeyboard();
 

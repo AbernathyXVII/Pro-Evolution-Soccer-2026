@@ -70,11 +70,13 @@ class TestConfiguration(unittest.TestCase):
         directory = tempfile.mkdtemp()
         with open(os.path.join(directory, "game.json"), "w") as handle:
             json.dump({"executable": "NONE.00", "layout": {"scratch": "0x01400000",
-                                                          "gp": 0x1234}}, handle)
+                                                          "gp": 0x1234},
+                       "run_settings": {"mcserv.present_as_existing": "on"}}, handle)
         loaded = game.load(directory)
         self.assertEqual(loaded.executable, "NONE.00")
         self.assertEqual(layout.CURRENT.scratch, 0x01400000)
         self.assertEqual(layout.CURRENT.gp, 0x1234)
+        self.assertEqual(loaded.run_settings, {"mcserv.present_as_existing": "on"})
         self.assertEqual(loaded.database_path,
                          os.path.normpath(os.path.join(directory, "build/functions.json")))
 

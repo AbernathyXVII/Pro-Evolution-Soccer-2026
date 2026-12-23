@@ -120,6 +120,15 @@ class TestInstructions(unittest.TestCase):
         m.call(BASE, (0x1111, 0x2222))
         self.assertEqual((m.regs[4], m.regs_hi[4]), (0x2222, 0x1111))
 
+    def test_prot3w_rotates_lanes_when_source_and_destination_alias(self):
+        # pcpyld $a0, $a0, $a1 forms A0..A3 from the two arguments; prot3w
+        # then turns A0,A1,A2,A3 into A1,A2,A0,A3 in that same register.
+        prot3w_a0 = 0x70000000 | (4 << 16) | (4 << 11) | (0x1F << 6) | 0x09
+        m = machine([0x70852389, prot3w_a0, JR_RA, 0])
+        m.call(BASE, (0x3333333322222222, 0x1111111100000000))
+        self.assertEqual((m.regs[4], m.regs_hi[4]),
+                         (0x2222222211111111, 0x3333333300000000))
+
     def test_break_traps(self):
         m = machine([0x0000000D, JR_RA, 0])
         with self.assertRaises(EmulationError):

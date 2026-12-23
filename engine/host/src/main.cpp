@@ -4,6 +4,7 @@
  */
 
 #include <cctype>
+#include <cstdlib>
 #include <cstdio>
 #include <fcntl.h>
 #include <filesystem>
@@ -61,6 +62,27 @@ bool HasAvx2() {
 std::string g_log;     // the log a run started without arguments writes
 
 #ifdef PS2HOST_GAME_EXECUTABLE
+#ifndef PS2HOST_PRECONNECTED_MEMORY_CARD
+#define PS2HOST_PRECONNECTED_MEMORY_CARD 0
+#endif
+
+/* The directory that owns a player's ordinary PC save files.  A game may set
+   save_directory in the bootstrap
+   pc_settings.ini beside its executable; environment variables make the
+   shipped default independent of the Windows account.  A missing or invalid
+   expansion deliberately retains the traditional directory beside the exe. */
+std::filesystem::path PlayerSaveDirectory(const std::filesystem::path& here) {
+    const std::string configured = ps2host::Setting("save_directory");
+    if (configured.empty()) return here;
+    const DWORD bytes = ExpandEnvironmentStringsA(configured.c_str(), nullptr, 0);
+    if (bytes > 1) {
+        std::vector<char> expanded(bytes);
+        if (ExpandEnvironmentStringsA(configured.c_str(), expanded.data(), bytes))
+            return std::filesystem::path(expanded.data());
+    }
+    return here;
+}
+
 /* Whether `path` is an image of the game's disc: the executable it boots is
    the one the port was translated from (game.json's). */
 bool IsGameDisc(const std::string& path) {
@@ -90,15 +112,26 @@ std::string PickDisc() {
 /* Started without arguments - from Explorer, a shortcut - the port plays its
    game from the player's own disc image: the one chosen before (kept in the
    PC settings, beside the executable), or asked for and checked to be the
-   game's disc; the memory card a directory beside it too. In a window, with
-   sound, on the GPU, with no time limit (the default is for test runs).
+   game's disc; its saves use the configured Windows save directory. In a window, with
+   sound, using the renderer this build provides, with no time limit (the
+   default is for test runs).
    An empty list: the player gave none. */
 std::vector<std::string> PlayArguments(const char* self) {
 #ifdef PS2HOST_GAME_EXECUTABLE
     wchar_t exe[MAX_PATH] = {};
     GetModuleFileNameW(nullptr, exe, MAX_PATH);
     const std::filesystem::path here = std::filesystem::path(exe).parent_path();
-    ps2host::LoadSettings((here / "pc_settings.ini").string());     // where --memcard puts them
+    // The executable's small bootstrap file remembers the disc and, where a
+    // port chooses it, the location of the player's data.  Once the host has
+    // started, its ordinary PC settings live with those data instead.
+    ps2host::LoadSettings((here / "pc_settings.ini").string());
+    const std::filesystem::path save_directory = PlayerSaveDirectory(here);
+    // The bootstrap belongs to the port, while the later settings load belongs
+    // to the player's save folder.  Carry this compatibility choice forward
+    // explicitly so changing save_directory cannot re-enable PES 5's legacy
+    // "new memory card" screen on the first run at a new location.
+    const bool memory_card_is_preconnected =
+        ps2host::SettingOn("mcserv.present_as_existing", PS2HOST_PRECONNECTED_MEMORY_CARD != 0);
     std::string disc = ps2host::Setting("disc");
     // None chosen yet, or gone: an image of the game's disc beside the
     // executable is taken without asking.
@@ -139,8 +172,22 @@ std::vector<std::string> PlayArguments(const char* self) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);  // a run ended by force loses nothing
     std::setvbuf(stderr, nullptr, _IONBF, 0);
     std::fprintf(stderr, "[port] disc %s\n", disc.c_str());
-    return {self, "--disc", disc, "--memcard", (here / "memcard").string(), "--window", "--gpu",
-            "--audio", "--timeout", "315360000"};     // ten years
+    std::fprintf(stderr, "[port] saves %s\n", save_directory.string().c_str());
+    // Keep the automatic translation queue beside the build's configuration.
+    // A double-clicked development port must leave the next missing guest
+    // routine available to the build workflow, just like a scripted test.
+    std::vector<std::string> args = {
+        self, "--disc", disc, "--discover", (here.parent_path() / "discovered.txt").string(),
+        "--dump-ram", (here.parent_path() / "runtime-ram.bin").string(),
+        // The host's libmc compatibility layer consumes this directory, but
+        // it is intentionally named as normal PC saved data rather than
+        // exposing a PS2 memory-card image to the player.
+        "--memcard", (save_directory / "save").string(),
+    };
+    if (memory_card_is_preconnected)
+        args.insert(args.end(), {"--setting", "mcserv.present_as_existing=on"});
+    args.insert(args.end(), {"--window", "--audio", "--timeout", "315360000"}); // ten years
+    return args;
 #else
     return {self};
 #endif
@@ -186,7 +233,10 @@ int main(int argc, char** argv) {
     ps2host::RegisterOverlays(kGuestOverlays, kGuestOverlayCount);
     RegisterGameOverrides();
     const int code = ps2host::Main(argc, argv);
-    if (!play.empty() && code != 0) {         // closing the window ends a run with 0
+    // The incremental porting runner consumes pes5.log after each stopped
+    // discovery.  Keep the normal user-facing diagnostic, but let that runner
+    // opt out of a modal dialog so it can continue without manual dismissal.
+    if (!play.empty() && code != 0 && !std::getenv("PS2HOST_NO_ERROR_DIALOG")) {
         std::fflush(nullptr);
         const std::string text = "The game stopped because of an error. What happened is in " +
                                  g_log + ", beside the game.";

@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "ps2host/disc.h"
@@ -40,6 +41,22 @@ namespace {
 char g_version[4] = {'2', '8', '0', '0'};
 constexpr s32 kNoSuchProcedure = -1;
 constexpr u32 kResidentEnd = 0;     // a module's start result: started, stays loaded
+
+// LOADFILE gives the EE a numeric module ID.  Later callers use procedure 9
+// (SearchModuleByName) to ask whether that same IOP module is present.
+std::unordered_map<std::string, s32> g_module_ids;
+
+void RememberModule(const std::string& name, s32 id) {
+    g_module_ids[name] = id;
+    const std::size_t slash = name.find_last_of("\\\\/");
+    const std::size_t begin = slash == std::string::npos ? 0 : slash + 1;
+    std::string base = name.substr(begin);
+    const std::size_t version = base.find(';');
+    if (version != std::string::npos) base.resize(version);
+    g_module_ids[base] = id;
+    const std::size_t extension = base.find_last_of('.');
+    if (extension != std::string::npos) g_module_ids[base.substr(0, extension)] = id;
+}
 
 std::vector<u8> Words(s32 first, u32 second) {
     std::vector<u8> out(8);
@@ -67,6 +84,7 @@ std::vector<u8> RunFromDisc(s32 id, const std::string& path, const std::vector<u
     s32 result = 0;
     if (!iop::LoadModule(path, image, args, &result))
         throw Unimplemented{"IOP: " + path + " is not a module the interpreter can load"};
+    RememberModule(path, id);
     return Words(id, u32(result));
 }
 
@@ -124,6 +142,7 @@ std::vector<u8> LoadFile(u32 procedure, const std::vector<u8>& data) {
         if (iop::RunsModule(path)) return RunFromDisc(id, path, data);
         Note("module " + path, "IOP: module " + path + " loaded as " + std::to_string(id) +
                                    " (its services are the host's)");
+        RememberModule(path, id);
         return Words(id, kResidentEnd);
     }
     if (procedure == 6 && data.size() >= 8) {
@@ -149,12 +168,20 @@ std::vector<u8> LoadFile(u32 procedure, const std::vector<u8>& data) {
             s32 result = 0;
             if (!iop::LoadModule(name, image, args, &result))
                 throw Unimplemented{"IOP: " + name + " is not a module the interpreter can load"};
+            RememberModule(name, id);
             return Words(id, u32(result));
         }
         Note("module " + name, "IOP: module " + name +
                                    " from IOP memory at " + Hex(address) + " loaded as " +
                                    std::to_string(id) + " (its services are the host's)");
+        RememberModule(name, id);
         return Words(id, kResidentEnd);
+    }
+    if (procedure == 9 && data.size() >= 8) {
+        const char* begin = reinterpret_cast<const char*>(&data[8]);
+        const std::string name(begin, strnlen(begin, data.size() - 8));
+        const auto found = g_module_ids.find(name);
+        return Words(found == g_module_ids.end() ? kNoSuchProcedure : found->second, 0);
     }
     Note("loadfile " + std::to_string(procedure),
          "IOP: loadfile procedure " + std::to_string(procedure) + " is not implemented (failed)");

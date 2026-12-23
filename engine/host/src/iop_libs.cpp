@@ -73,9 +73,12 @@ Outcome CreateThread(Vm& vm, Context& c) {
     const u32 p = A(vm, c, 0);           // iop_thread_t: attr, option, thread, stacksize, priority
     Thread t;
     t.id = vm.next_id++;
+    t.attr = vm.Read(p, 4);
+    t.option = vm.Read(p + 4, 4);
     t.entry = vm.Read(p + 8, 4);
     t.stack_size = (vm.Read(p + 12, 4) + 15) & ~15u;
     t.priority = s32(vm.Read(p + 16, 4));
+    t.initial_priority = t.priority;
     t.stack = vm.Allocate(t.stack_size);
     if (!t.stack) return Ret(c, u32(-400));          // KE_NO_MEMORY
     t.wait = Wait::Dormant;
@@ -91,6 +94,7 @@ Outcome Start(Vm& vm, Context& c, u32 id, u32 arg) {
     t.c = Context{};
     t.c.r[4] = arg;
     t.c.r[28] = c.r[28];
+    t.gp = c.r[28];
     t.c.r[29] = t.stack + t.stack_size - 16;
     t.c.r[31] = kThreadExit;
     t.c.pc = t.entry;
@@ -156,6 +160,42 @@ Outcome TerminateThread(Vm& vm, Context& c) {
 
 Outcome GetThreadId(Vm& vm, Context& c) {
     return Ret(c, vm.in_interrupt ? u32(KE_ILLEGAL_CONTEXT) : vm.current);
+}
+
+u32 ThreadStatus(const Vm& vm, const Thread& t) {
+    if (t.wait == Wait::Dormant) return 0x10;        // THS_DORMANT
+    if (!t.ready) return 0x04;                       // THS_WAIT
+    return t.id == vm.current ? 0x01 : 0x02;         // THS_RUN / THS_READY
+}
+
+u32 ThreadWaitType(Wait wait) {
+    switch (wait) {
+        case Wait::Sleep: return 1;                  // TSW_SLEEP
+        case Wait::Delay: return 2;                  // TSW_DELAY
+        case Wait::Sema: return 3;                   // TSW_SEMA
+        case Wait::Event: return 4;                  // TSW_EVENTFLAG
+        case Wait::Mbx: return 5;                    // TSW_MBX
+        default: return 0;
+    }
+}
+
+// thbase ReferThreadStatus(id, iop_thread_info_t*).  The SDK ABI is 17
+// words: attr, option, state, entry/stack/GP, priorities, wait data, context
+// (only iReferThreadStatus exposes one), then four reserved words.
+Outcome ReferThreadStatus(Vm& vm, Context& c) {
+    u32 id = A(vm, c, 0);
+    if (id == 0) id = vm.current;                    // TH_SELF
+    const auto found = vm.threads.find(id);
+    if (found == vm.threads.end()) return Ret(c, u32(KE_UNKNOWN_THID));
+    const Thread& t = found->second;
+    const u32 p = A(vm, c, 1);
+    const u32 fields[] = {
+        t.attr, t.option, ThreadStatus(vm, t), t.entry, t.stack, t.stack_size,
+        t.gp, u32(t.initial_priority), u32(t.priority), ThreadWaitType(t.wait),
+        t.object, u32(t.wakeups), 0, 0, 0, 0, 0,
+    };
+    for (u32 i = 0; i < std::size(fields); ++i) vm.Write(p + 4 * i, fields[i], 4);
+    return Ret(c, KE_OK);
 }
 
 Outcome ChangeThreadPriority(Vm& vm, Context& c) {
@@ -880,6 +920,9 @@ Outcome SetDma(Vm& vm, Context& c) {
                          unsigned(vm.Read(src + 4, 4)), unsigned(vm.Read(src + 8, 4)), unsigned(vm.Read(src + 12, 4)));
         for (u32 i = 0; i < size; ++i) ee.Write(dest + i, vm.Read(src + i, 1), 1);
     }
+    // The IOP-to-EE SIF DMA has completed.  Its EE-visible completion is the
+    // SIF0 DMA interrupt, delivered after this IOP import returns.
+    if (count) ps2host::PostDmac(5);
     return Ret(c, 1);
 }
 
@@ -1255,7 +1298,8 @@ const Map& Table() {
         {{"thbase", 11}, TerminateThread}, {{"thbase", 14}, ChangeThreadPriority},
         {{"thbase", 15}, ChangeThreadPriority}, {{"thbase", 16}, RotateThreadReadyQueue},
         {{"thbase", 18}, ReleaseWaitThread}, {{"thbase", 19}, ReleaseWaitThread},
-        {{"thbase", 20}, GetThreadId}, {{"thbase", 24}, SleepThread},
+        {{"thbase", 20}, GetThreadId}, {{"thbase", 22}, ReferThreadStatus},
+        {{"thbase", 24}, SleepThread},
         {{"thbase", 25}, WakeupThread}, {{"thbase", 26}, WakeupThread},
         {{"thbase", 27}, CancelWakeupThread}, {{"thbase", 28}, CancelWakeupThread},
         {{"thbase", 33}, DelayThread}, {{"thbase", 34}, GetSystemTime},
@@ -1282,6 +1326,10 @@ const Map& Table() {
         {{"sifman", 32}, SetDmaIntr},
         {{"cdvdman", 4}, Succeed}, {{"cdvdman", 6}, CdRead}, {{"cdvdman", 8}, CdGetError},
         {{"cdvdman", 11}, CdSync}, {{"cdvdman", 12}, CdGetDiskType}, {{"cdvdman", 13}, CdDiskReady},
+        // cdvd_st_driver removes then registers its own IOP device. The host
+        // routes its CD reads through Disc, so its virtual device name needs
+        // no separate filesystem implementation.
+        {{"ioman", 20}, Succeed}, {{"ioman", 21}, Succeed},  // AddDrv, DelDrv
         {{"loadcore", 5}, FlushDcache}, {{"loadcore", 6}, RegisterLibraryEntries},
         {{"thmsgbx", 4}, CreateMbx}, {{"thmsgbx", 5}, DeleteMbx},
         {{"thmsgbx", 6}, SendMbx}, {{"thmsgbx", 7}, SendMbx},

@@ -179,6 +179,11 @@ class TestEmotionEngineExtensions(unittest.TestCase):
         ins = decode(enc_r(0x1C, 4, 5, 2, 0x0E, 0x09), 0)
         self.assertEqual(ins.mnemonic, "pcpyld")
 
+    def test_mmi2_prot3w(self):
+        ins = decode(enc_r(0x1C, 0, 5, 2, 0x1F, 0x09), 0)
+        self.assertEqual(ins.mnemonic, "prot3w")
+        self.assertEqual(ins.operands, ("$v0", "$zero", "$a1"))
+
     def test_mmi3_pcpyud(self):
         ins = decode(enc_r(0x1C, 4, 5, 2, 0x0E, 0x29), 0)
         self.assertEqual(ins.mnemonic, "pcpyud")

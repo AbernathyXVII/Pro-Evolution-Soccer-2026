@@ -200,7 +200,8 @@ ioman,15,ioman_format
 ioman,17,iomanX_DelDrv
 ioman,18,iomanX_GetDevType
 ioman,19,iomanX_StdioInit
-ioman,21,iomanX_chdir
+ioman,20,AddDrv
+ioman,21,DelDrv
 ioman,22,iomanX_sync
 ioman,23,iomanX_mount
 ioman,24,iomanX_umount

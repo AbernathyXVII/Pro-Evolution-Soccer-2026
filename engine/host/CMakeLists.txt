@@ -28,6 +28,7 @@ add_library(ps2host STATIC
     ${CMAKE_CURRENT_LIST_DIR}/src/sdk.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/disc.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/cdvd.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/src/cri.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/fileio.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/vif.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/dma.cpp
@@ -35,6 +36,7 @@ add_library(ps2host STATIC
     ${CMAKE_CURRENT_LIST_DIR}/src/dbc.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/mc2.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/mcserv.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/src/mtap.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/iop_vm.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/iop_libs.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/iop_inet.cpp
@@ -212,8 +214,9 @@ target_include_directories(ps2host_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src)
 function(ps2_add_port target)
     cmake_parse_arguments(PORT "" "GENERATED;TRANSLATED;GAME" "SOURCES" ${ARGN})
     file(GLOB translated ${PORT_TRANSLATED}/*.cpp)
-    # dispatch.cpp, and discovered.cpp: code found copied at run time, translated.
-    file(GLOB generated ${PORT_GENERATED}/*.cpp)
+    # dispatch.cpp and discovered_*.cpp: code found copied at run time,
+    # translated.  Configure dependencies notice a newly discovered chunk.
+    file(GLOB generated CONFIGURE_DEPENDS ${PORT_GENERATED}/*.cpp)
     add_executable(${target}
         ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/main.cpp
         ${generated}

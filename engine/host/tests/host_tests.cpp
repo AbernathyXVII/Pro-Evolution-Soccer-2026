@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <system_error>
@@ -44,6 +45,7 @@
 
 /* vu_corpus.cpp (vurecomp.py --corpus, as the build goes): the random programs, compiled. */
 const ps2host::VuCompiled* VuGeneratedPrograms(std::size_t* count);
+namespace ps2host { std::vector<u8> Logged(u32, const std::vector<u8>&); }
 
 namespace {
 
@@ -136,6 +138,9 @@ void DiscFindsFilesByPath() {
     Check(disc.Find("/dir/inner.dat", &file) && file.lsn == 23 && file.size == 3,
           "a file in a directory, any case, no version");
     Check(!disc.Find("\\MISSING.BIN", &file), "a missing file");
+    disc.AddFallback("\\MISSING.BIN", "\\FILE.BIN;1");
+    Check(disc.Find("//missing.bin", &file) && file.lsn == 21 && file.size == 5,
+          "a missing file can use its registered fallback");
     u8 sector[ps2host::kSectorSize];
     Check(disc.Read(21, 1, sector) && std::memcmp(sector, "hello", 5) == 0, "reading a sector");
     Check(!disc.Read(30, 1, sector), "reading past the end");
@@ -180,12 +185,120 @@ void DiscFindsFilesByPath() {
     Check(disc.Read(21, 1, sector) && std::memcmp(sector, "hello", 5) == 0, "the image's own sectors unchanged");
     disc.Use(image);
     Check(!disc.Find("/dir/added.dat", &file), "a new image has no overlay");
+    Check(!disc.Find("/missing.bin", &file), "a new image has no fallback");
+}
+
+void IopReferThreadStatusReportsTheSdkLayout() {
+    namespace iop = ps2host::iop;
+    std::vector<u8> ram(iop::kRamSize);
+    iop::Vm vm;
+    vm.ram = ram.data();
+    iop::Thread running;
+    running.id = 3;
+    running.ready = true;
+    running.wait = iop::Wait::None;
+    vm.threads[running.id] = running;
+    vm.current = running.id;
+    iop::Thread waiting;
+    waiting.id = 7;
+    waiting.attr = 0x02000000u;
+    waiting.option = 0x1234u;
+    waiting.entry = 0x00023456u;
+    waiting.stack = 0x00034560u;
+    waiting.stack_size = 0x800u;
+    waiting.gp = 0x00045670u;
+    waiting.initial_priority = 39;
+    waiting.priority = 48;
+    waiting.ready = false;
+    waiting.wait = iop::Wait::Sema;
+    waiting.object = 11;
+    waiting.wakeups = 2;
+    vm.threads[waiting.id] = waiting;
+    iop::Context c{};
+    c.r[4] = waiting.id;
+    c.r[5] = 0x1000u;
+    const iop::Library refer = iop::FindLibrary("thbase", 22);
+    const iop::Outcome result = refer ? refer(vm, c) : iop::Outcome::Block;
+    Check(result == iop::Outcome::Return && c.r[2] == 0, "IOP thbase: ReferThreadStatus succeeds");
+    Check(vm.Read(0x1000, 4) == waiting.attr && vm.Read(0x1004, 4) == waiting.option &&
+              vm.Read(0x1008, 4) == 0x04u && vm.Read(0x1018, 4) == waiting.gp &&
+              vm.Read(0x101C, 4) == 39u && vm.Read(0x1020, 4) == 48u &&
+              vm.Read(0x1024, 4) == 3u && vm.Read(0x1028, 4) == 11u &&
+              vm.Read(0x102C, 4) == 2u && vm.Read(0x1030, 4) == 0u,
+          "IOP thbase: ReferThreadStatus fills the documented thread information");
 }
 
 void BiosIsReadOnly() {
     ps2host::Memory& m = ps2host::GuestMemory();
     m.Write(ps2host::kBiosBase, 0xFFu, 1);
     Check(m.Read(ps2host::kBiosBase, 1) == 0, "the BIOS window ignores writes");
+}
+
+void VSyncFlagFiresOnce() {
+    // libgraph gives SetVSyncFlag temporary stack locations before waiting for
+    // the next field.  The kernel must publish the event once and then forget
+    // those locations, rather than writing to a later stack frame.
+    constexpr u32 kFlag = 0x001F1000u;
+    constexpr u32 kCsr = kFlag + 8;
+    ps2host::Memory& m = ps2host::GuestMemory();
+    m.Write(kFlag, 0u, 4);
+    m.Write(kCsr, ~u64(0), 8);
+
+    lifted::Context context{};
+    context.r[3] = 0x73;                         // SetVSyncFlag
+    context.r[4] = kFlag;
+    context.r[5] = kCsr;
+    ps2host::KernelSyscall(context);
+    Check(context.r[2] == 0, "SetVSyncFlag returns zero");
+
+    ps2host::VSyncOccurred();
+    Check(m.Read(kFlag, 4) == 1, "VBlank sets the registered flag");
+    Check(m.Read(kCsr, 8) != ~u64(0), "VBlank captures GS_CSR");
+
+    m.Write(kFlag, 0xA5A5A5A5u, 4);
+    m.Write(kCsr, 0x1122334455667788ull, 8);
+    ps2host::VSyncOccurred();
+    Check(m.Read(kFlag, 4) == 0xA5A5A5A5u &&
+              m.Read(kCsr, 8) == 0x1122334455667788ull,
+          "VBlank forgets a completed SetVSyncFlag request");
+
+    // The two pointers are independently optional in the kernel ABI.
+    m.Write(kCsr, ~u64(0), 8);
+    context = {};
+    context.r[3] = 0x73;
+    context.r[5] = kCsr;
+    ps2host::KernelSyscall(context);
+    ps2host::VSyncOccurred();
+    Check(m.Read(kCsr, 8) != ~u64(0), "VBlank captures GS_CSR without a flag");
+}
+
+void InterruptReferSemaStatusWorks() {
+    // PES uses iReferSemaStatus from its interrupt-side worker.  It has the
+    // same status layout as ReferSemaStatus, but a negative syscall number.
+    constexpr u32 kParam = 0x001F1100u;
+    constexpr u32 kStatus = kParam + 0x40;
+    ps2host::Memory& m = ps2host::GuestMemory();
+    m.Write(kParam + 4, 3u, 4);                      // max_count
+    m.Write(kParam + 8, 2u, 4);                      // init_count
+    m.Write(kParam + 16, 0x44u, 4);                  // attr
+    m.Write(kParam + 20, 0x1234u, 4);                // option
+
+    lifted::Context context{};
+    context.r[3] = 0x40;                             // CreateSema
+    context.r[4] = kParam;
+    ps2host::KernelSyscall(context);
+    const u32 semaphore = u32(context.r[2]);
+
+    context = {};
+    context.r[3] = u32(-0x48);                       // iReferSemaStatus
+    context.r[4] = semaphore;
+    context.r[5] = kStatus;
+    ps2host::KernelSyscall(context);
+    Check(context.r[2] == 0, "iReferSemaStatus returns success");
+    Check(m.Read(kStatus, 4) == 2 && m.Read(kStatus + 4, 4) == 3 &&
+              m.Read(kStatus + 8, 4) == 2 && m.Read(kStatus + 12, 4) == 0 &&
+              m.Read(kStatus + 16, 4) == 0x44 && m.Read(kStatus + 20, 4) == 0x1234,
+          "iReferSemaStatus fills the semaphore status");
 }
 
 void WideWritesReachEveryWordsHook() {
@@ -1041,6 +1154,56 @@ void MemoryCardKeepsSaves() {
     fs::remove_all(card, error);
 }
 
+void McservReportsActualIo() {
+    namespace fs = std::filesystem;
+    const auto unique = std::chrono::steady_clock::now().time_since_epoch().count();
+    const fs::path card = fs::temp_directory_path() / ("ps2host_mcserv_" + std::to_string(unique));
+    std::error_code error;
+    if (!fs::create_directory(card, error)) {
+        Check(false, "mcserv: isolated test directory created");
+        return;
+    }
+    ps2host::mc2::SetCardDirectory(card.u8string());
+    auto req = [] { return std::vector<u8>(0x414, 0); };
+    auto word = [](std::vector<u8>& data, size_t at, u32 v) { std::memcpy(data.data() + at, &v, 4); };
+    auto name = [](std::vector<u8>& data, const char* text) { std::memcpy(data.data() + 0x14, text, std::strlen(text) + 1); };
+    auto call = [](u32 op, const std::vector<u8>& data) {
+        const auto answer = ps2host::Logged(op, data);
+        s32 result = 0;
+        std::memcpy(&result, answer.data(), sizeof result);
+        return result;
+    };
+    auto open = [&](const char* path, u32 mode) {
+        auto data = req(); word(data, 8, mode); name(data, path); return call(2, data);
+    };
+    constexpr u32 buffer = 0x00100200;
+    s32 fd = open("SAVE", 0x203);
+    Check(fd >= 0, "mcserv: creates save");
+    auto write = req(); word(write, 0, u32(fd)); word(write, 0xC, 3); word(write, 0x18, buffer);
+    generated::Write8(buffer, 'A'); generated::Write8(buffer + 1, 'B'); generated::Write8(buffer + 2, 'C');
+    Check(call(6, write) == 3, "mcserv: writes save");
+    auto close = req(); word(close, 0, u32(fd)); Check(call(3, close) == 0, "mcserv: closes save");
+    fd = open("SAVE", 1);
+    word(write, 0, u32(fd)); Check(call(6, write) < 0, "mcserv: read-only handle rejects write");
+    auto read = req(); word(read, 0, u32(fd)); word(read, 0xC, 3); word(read, 0x18, buffer);
+    Check(call(5, read) == 3 && generated::ReadU8(buffer) == 'A' && generated::ReadU8(buffer + 2) == 'C',
+          "mcserv: save reads back");
+    word(close, 0, u32(fd)); call(3, close);
+    std::vector<s32> handles;
+    for (int i = 0; i < 32; ++i) handles.push_back(open("SAVE", 1));
+    Check(std::all_of(handles.begin(), handles.end(), [](s32 value) { return value >= 0; }),
+          "mcserv: all descriptors available");
+    Check(open("SAVE", 0x602) == -7 && fs::file_size(card / "SAVE", error) == 3,
+          "mcserv: full descriptor table does not truncate save");
+    for (s32 h : handles) { word(close, 0, u32(h)); call(3, close); }
+    Check(open("SAVE/child", 0x202) < 0, "mcserv: failed creation returns error");
+    ps2host::mc2::SetCardDirectory((card / "SAVE").u8string());
+    Check(call(1, req()) < 0, "mcserv: invalid card directory is not reported ready");
+    ps2host::mc2::SetCardDirectory("");
+    fs::remove(card / "SAVE", error);
+    fs::remove(card, error);
+}
+
 // Random microprograms (vu_corpus.cpp, from engine/tools/vurecomp.py
 // --corpus), compiled ahead of time, run as the interpreter runs them: from
 // random registers and memory, every register, flag, pipeline, cycle and
@@ -1817,6 +1980,70 @@ void OverlaysRunWhatIsLoaded() {
     ps2host::RegisterOverlays(nullptr, 0);
 }
 
+void CopiedCodeMustBeInstructionAligned() {
+    constexpr u32 source = 0x00630000u, aligned = 0x00631000u, unaligned = 0x00632001u;
+    static const ps2host::FunctionEntry functions[] = {{source, OverlayA, "copy source", 8u}};
+    static const u8 code[] = {0x78, 0x56, 0x34, 0x12, 0xEF, 0xCD, 0xAB, 0x90};
+    ps2host::Memory& m = ps2host::GuestMemory();
+    for (u32 i = 0; i < sizeof(code); ++i) {
+        m.Write(source + i, code[i], 1);
+        m.Write(aligned + i, code[i], 1);
+        m.Write(unaligned + i, code[i], 1);
+    }
+    ps2host::RegisterFunctions(functions, std::size(functions));
+    lifted::Context c{};
+    g_overlay_ran = 0;
+    ps2host::Dispatch(c, aligned);
+    Check(g_overlay_ran == 1, "copied code: an aligned byte-identical copy runs");
+    bool refused = false;
+    try { ps2host::Dispatch(c, unaligned); }
+    catch (const ps2host::Unimplemented&) { refused = true; }
+    Check(refused, "copied code: an unaligned address is not identified as code");
+    ps2host::RegisterFunctions(nullptr, 0);
+}
+
+// A common PS2 compiler pattern is a shared epilogue entered with jal: it
+// restores an older caller's $ra and stack rather than the function that
+// entered it.  The native dispatcher must drop the intervening C++ calls and
+// rejoin the bridge named by that restored return address.
+constexpr u32 kReturnBridgeOuter = 0x00610000u;
+constexpr u32 kReturnBridgeMiddle = 0x00610100u;
+constexpr u32 kReturnBridgeEpilogue = 0x00610200u;
+constexpr u32 kReturnBridgeOuterResume = 0x0061000Cu;
+constexpr u32 kReturnBridgeMiddleResume = 0x0061010Cu;
+
+void ReturnBridgeEpilogue(lifted::Context& c) {
+    c.r[29] += 0x40;                         // an older caller's frame was popped
+    c.r[31] = kReturnBridgeOuterResume;       // not Middle's continuation
+}
+
+void ReturnBridgeMiddle(lifted::Context& c) {
+    c.r[31] = kReturnBridgeMiddleResume;
+    lifted::Call(c, kReturnBridgeEpilogue);
+    c.r[2] = 0xBADu;                         // skipped by the non-local return
+}
+
+void ReturnBridgeOuter(lifted::Context& c) {
+    c.r[31] = kReturnBridgeOuterResume;
+    lifted::Call(c, kReturnBridgeMiddle);
+    c.r[2] = 0xACEu;                         // the restored $ra resumes here
+}
+
+void SharedEpiloguesRejoinTheirOlderCaller() {
+    const ps2host::FunctionEntry functions[] = {
+        {kReturnBridgeOuter, ReturnBridgeOuter, "return-bridge outer", 0},
+        {kReturnBridgeMiddle, ReturnBridgeMiddle, "return-bridge middle", 0},
+        {kReturnBridgeEpilogue, ReturnBridgeEpilogue, "return-bridge epilogue", 0},
+    };
+    ps2host::RegisterFunctions(functions, std::size(functions));
+    lifted::Context c = ps2host::NewContext();
+    c.r[29] = 0x00620000u;
+    ps2host::Dispatch(c, kReturnBridgeOuter);
+    Check(c.r[2] == 0xACEu && c.r[29] == 0x00620040u,
+          "shared epilogue: resumes the older caller, not an intervening native call");
+    ps2host::RegisterFunctions(nullptr, 0);
+}
+
 // The HUD's anchors: an element's key, its anchor from a setting or the
 // port's defaults (a key ending in '.' for every cell), and its placing.
 void HudAnchorsAndPlaces() {
@@ -2054,13 +2281,18 @@ int main() {
     HudAnchorsAndPlaces();
     LibnetSendsDatagrams();
     OverlaysRunWhatIsLoaded();
+    CopiedCodeMustBeInstructionAligned();
+    SharedEpiloguesRejoinTheirOlderCaller();
     MirrorsReachTheSameRam();
     LoadsExtendAsTheEeDoes();
     OutsideMemoryFaults();
     ScratchpadAndHooks();
     BiosIsReadOnly();
+    VSyncFlagFiresOnce();
+    InterruptReferSemaStatusWorks();
     Kseg1ReachesDeviceRegisters();
     DiscFindsFilesByPath();
+    IopReferThreadStatusReportsTheSdkLayout();
     WideWritesReachEveryWordsHook();
     VifSkipsDataAndAppliesMaskPath3();
     DmaChainsAreWalked();
@@ -2082,6 +2314,7 @@ int main() {
 #endif
     VifRunsMicroprogramsOnAVu();
     MemoryCardKeepsSaves();
+    McservReportsActualIo();
     VuLanesAreTheModel();
     VuCompiledIsTheInterpreter();
     VuFastIsTheExactButFlags();

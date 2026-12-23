@@ -108,12 +108,38 @@ struct Coroutine {
 namespace {
 
 struct Semaphore {
-    s32 count = 0, max = 0;
+    s32 count = 0, max = 0, initial = 0;
+    u32 attr = 0, option = 0;
+    // Kept only for the opt-in deadlock report.  The normal path does not
+    // need the extra accounting, and PES has very hot producer/consumer
+    // semaphores while its audio and rendering threads are alive.
+    u64 signals = 0, waits = 0;
+    u32 last_signal_from = 0;
 };
+
+bool SemaReportWanted() {
+    static const bool wanted = std::getenv("PS2HOST_SEMA_REPORT") != nullptr;
+    return wanted;
+}
 
 struct Handler {
     u32 cause, function, argument;      // cause: the INTC cause, or the DMA channel
 };
+
+// A short, opt-in record of handler registration and delivery.  It is useful
+// when guest code is waiting on a counter maintained from an interrupt, while
+// remaining silent in normal runs and capped for DMA-heavy games.
+bool IntcTraceWanted() {
+    static const bool wanted = std::getenv("PS2HOST_INTC_TRACE") != nullptr;
+    return wanted;
+}
+std::atomic<u32> g_intc_trace_events{0};
+
+void TraceIntc(const char* event, u32 cause, u32 function, u32 argument, u32 gp = 0) {
+    if (!IntcTraceWanted() || g_intc_trace_events.fetch_add(1) >= 128) return;
+    std::fprintf(stderr, "[intc] %s cause=%u handler=0x%08X argument=0x%08X gp=0x%08X\n",
+                 event, cause, function, argument, gp);
+}
 
 // INTC causes the frame delivers: vertical blank start and end.
 constexpr u32 kVblankStart = 2, kVblankEnd = 3;
@@ -193,7 +219,26 @@ void CALLBACK ThreadMain(void* parameter) {
     Thread& t = *static_cast<Thread*>(parameter);
     try {
         Dispatch(t.context, t.entry);
+        if (std::getenv("PS2HOST_TRANSFER_LOG"))
+            std::fprintf(stderr, "[transfer] thread %u entry returned, ra=%08X sp=%08X\n",
+                         t.id, unsigned(t.context.r[31]), unsigned(t.context.r[29]));
         t.state = State::Dormant;               // returning from its entry ends a thread
+    } catch (const GuestControlTransfer&) {
+        // The first guest entry has no Call bridge above it.  Its only valid
+        // non-local completion is the kernel's return address zero.  Turn any
+        // other transfer into a normal port report: a raw control-transfer
+        // exception cannot be interpreted after it crosses the fiber boundary.
+        if (std::getenv("PS2HOST_TRANSFER_LOG"))
+            std::fprintf(stderr, "[transfer] thread %u uncaught transfer, ra=%08X sp=%08X\n",
+                         t.id, unsigned(t.context.r[31]), unsigned(t.context.r[29]));
+        if (u32(t.context.r[31]) == 0) t.state = State::Dormant;
+        else {
+            char text[160];
+            std::snprintf(text, sizeof text,
+                          "thread %u left its entry with return address 0x%08X (its caller was not resumed)",
+                          t.id, u32(t.context.r[31]));
+            S().stop = std::make_exception_ptr(Unimplemented{text});
+        }
     } catch (...) {
         S().stop = std::current_exception();
     }
@@ -225,6 +270,7 @@ bool RunHandlers(const std::map<u32, Handler>& handlers, u32 cause) {
         // The kernel leaves $gp as the interrupted code had it: the program's.
         if (s.current) c.r[28] = s.current->context.r[28];
         else if (!s.threads.empty()) c.r[28] = s.threads.begin()->second->context.r[28];
+        TraceIntc("deliver", cause, h.function, h.argument, u32(c.r[28]));
         c.budget = StopRequested() ? -1 : s.loop_budget;     // a handler stops too
         const bool nested = s.in_interrupt;
         s.in_interrupt = true;
@@ -311,6 +357,10 @@ bool DeliverFrame() {
         SleepUntil(next);
     }
     g_intc_stat.fetch_or((1u << kVblankStart) | (1u << kVblankEnd), std::memory_order_relaxed);
+    // The BIOS's default INTC handler also publishes SetVSyncFlag's state at
+    // VBlank start.  Do it before the game's own VBlank handlers can inspect
+    // the flag or the captured GS_CSR.
+    VSyncOccurred();
     if (s.virtual_time && g_real_time_from && s.frames >= g_real_time_from) StartRealTime();
     {
         Timed timed(Section::Iop);
@@ -761,6 +811,18 @@ std::atomic<bool>& StopRequested() {
     return stop;
 }
 
+bool DmacInterruptEnabled(const Scheduler& s, u32 channel) {
+    const u32 bit = 1u << (channel & 31);
+    if (s.dmac_mask & bit) return true;
+
+    // Games can enable a DMAC interrupt either through the kernel syscall or
+    // by toggling the corresponding mask bit in the EE's D_STAT register.
+    // Keep the host's delivery path in sync with both forms.
+    if (channel >= 16) return false;
+    const u32* stat = reinterpret_cast<const u32*>(GuestMemory().Translate(0x1000E010u, 4));
+    return stat && (*stat & (1u << (channel + 16)));
+}
+
 void RaiseDmac(u32 channel) {
     Scheduler& s = S();
     // The notes' keys and texts, made once a channel (a movie raises
@@ -779,7 +841,7 @@ void RaiseDmac(u32 channel) {
         return all;
     }();
     const Texts& t = texts[channel & 31];
-    if (!(s.dmac_mask & (1u << channel))) {
+    if (!DmacInterruptEnabled(s, channel)) {
         // The interrupt is status AND mask: the status stays set (D_STAT),
         // and enabling the channel raises it then (_EnableDmac).
         s.dmac_missed |= 1u << channel;
@@ -1089,11 +1151,34 @@ std::string ThreadReport() {
                       StateName(t->state), t->suspended ? " (suspended)" : "", t->priority, t->entry,
                       static_cast<unsigned long long>(t->runs));
         out += line;
+        if (t->state == State::Waiting) {
+            std::snprintf(line, sizeof line, "      waits for semaphore %u\n", t->waiting_on);
+            out += line;
+        }
         // Where it is: the innermost calls of its guest stack.
         const std::size_t from = t->calls.size() > 10 ? t->calls.size() - 10 : 0;
         for (std::size_t i = from; i < t->calls.size(); ++i) {
             const char* name = FunctionName(t->calls[i]);
             std::snprintf(line, sizeof line, "      0x%08X %s\n", t->calls[i], name ? name : "");
+            out += line;
+        }
+    }
+    // A deadlock report normally needs only the threads.  Opt-in semaphore
+    // state identifies the producer or consumer that has stopped without
+    // making ordinary user-facing reports noisy.
+    if (SemaReportWanted()) {
+        char line[192];
+        out += "EE semaphores:\n";
+        for (const auto& [id, sema] : S().semaphores) {
+            u32 waiters = 0;
+            for (const auto& [thread_id, t] : S().threads)
+                if (t->state == State::Waiting && t->waiting_on == id) ++waiters;
+            std::snprintf(line, sizeof line,
+                          "  semaphore %u: count %d, max %d, initial %d, waiters %u, signals %llu, waits %llu, "
+                          "last signal 0x%08X, attr 0x%08X\n",
+                          id, sema.count, sema.max, sema.initial, waiters,
+                          static_cast<unsigned long long>(sema.signals), static_cast<unsigned long long>(sema.waits),
+                          sema.last_signal_from, sema.attr);
             out += line;
         }
     }
@@ -1104,6 +1189,7 @@ void SignalSemaphore(u32 id) {
     Scheduler& s = S();
     auto found = s.semaphores.find(id);
     if (found == s.semaphores.end()) return;
+    if (SemaReportWanted()) ++found->second.signals;
     Thread* taker = nullptr;
     for (auto& [tid, t] : s.threads) {
         if (t->state == State::Waiting && t->waiting_on == id &&
@@ -1111,8 +1197,11 @@ void SignalSemaphore(u32 id) {
              (t->priority == taker->priority && t->queued < taker->queued)))
             taker = t.get();
     }
-    if (taker) MakeReady(*taker);
-    else found->second.count++;
+    if (taker) {
+        MakeReady(*taker);
+    } else {
+        found->second.count++;
+    }
 }
 
 // The thread, semaphore and interrupt services; false for any other.
@@ -1150,6 +1239,11 @@ bool ThreadSyscall(lifted::Context& c, s32 number, u64& result) {
             t->gp = u32(m.Read(a0 + 16, 4));
             t->priority = s32(m.Read(a0 + 20, 4));
             t->initial_priority = t->priority;
+            char note[192];
+            std::snprintf(note, sizeof note,
+                          "kernel: CreateThread id %u, entry 0x%08X, stack 0x%08X+0x%X, priority %d, caller 0x%08X",
+                          t->id, t->entry, t->stack, t->stack_size, t->priority, u32(c.r[31]));
+            Note("thread create " + std::to_string(t->id), note);
             result = t->id;
             s.threads[t->id] = std::move(t);
             return true;
@@ -1157,6 +1251,10 @@ bool ThreadSyscall(lifted::Context& c, s32 number, u64& result) {
         case 0x22: {                                 // StartThread(id, arg)
             Thread* t = Find(a0);
             if (!t || t->state != State::Dormant) { result = u64(-1); return true; }
+            char note[128];
+            std::snprintf(note, sizeof note, "kernel: StartThread id %u, entry 0x%08X, caller 0x%08X",
+                          t->id, t->entry, u32(c.r[31]));
+            Note("thread start " + std::to_string(t->id), note);
             t->context = NewContext();
             t->context.r[4] = a1;
             t->context.r[28] = t->gp;
@@ -1175,6 +1273,9 @@ bool ThreadSyscall(lifted::Context& c, s32 number, u64& result) {
         }
         case 0x23: case 0x24:                        // ExitThread / ExitDeleteThread
             if (s.current) {
+                if (std::getenv("PS2HOST_TRANSFER_LOG"))
+                    std::fprintf(stderr, "[transfer] thread %u syscall %02X, ra=%08X sp=%08X\n",
+                                 s.current->id, unsigned(number), unsigned(c.r[31]), unsigned(c.r[29]));
                 s.current->state = State::Dormant;
                 GiveWay();
             }
@@ -1272,6 +1373,13 @@ bool ThreadSyscall(lifted::Context& c, s32 number, u64& result) {
                 MakeReady(*t);
                 Preempt(*t);
             } else {
+                if (t->state == State::Dormant) {
+                    char note[128];
+                    std::snprintf(note, sizeof note,
+                                  "kernel: WakeupThread on dormant id %u, entry 0x%08X, caller 0x%08X",
+                                  t->id, t->entry, u32(c.r[31]));
+                    Note("thread wake dormant " + std::to_string(t->id), note);
+                }
                 t->wakeups++;
             }
             result = 0;
@@ -1279,8 +1387,11 @@ bool ThreadSyscall(lifted::Context& c, s32 number, u64& result) {
         }
         case 0x40: {                                 // CreateSema(param*): count, max, init
             Semaphore sema;
-            sema.count = s32(m.Read(a0 + 8, 4));     // struct SemaParam { count, max_count, init_count, ... }
+            sema.count = s32(m.Read(a0 + 8, 4));
             sema.max = s32(m.Read(a0 + 4, 4));
+            sema.initial = sema.count;
+            sema.attr = u32(m.Read(a0 + 16, 4));
+            sema.option = u32(m.Read(a0 + 20, 4));
             const u32 id = s.next_semaphore++;
             s.semaphores[id] = sema;
             result = id;
@@ -1293,6 +1404,10 @@ bool ThreadSyscall(lifted::Context& c, s32 number, u64& result) {
         case 0x42: case 0x43: case -0x42: case -0x43: {   // SignalSema / iSignalSema
             auto found = s.semaphores.find(a0);
             if (found == s.semaphores.end()) { result = u64(-1); return true; }
+            if (SemaReportWanted()) {
+                ++found->second.signals;
+                found->second.last_signal_from = u32(c.r[31]);
+            }
             // The best thread waiting on it takes the signal; else the count rises.
             Thread* taker = nullptr;
             for (auto& [id, t] : s.threads) {
@@ -1303,8 +1418,12 @@ bool ThreadSyscall(lifted::Context& c, s32 number, u64& result) {
             }
             if (taker) {
                 MakeReady(*taker);
-                Preempt(*taker);
-            } else {
+                // iSignalSema may be called in an interrupt handler.  It
+                // wakes the waiter but does not dispatch it until interrupt
+                // return; forcing a switch here makes interrupt-safe producer
+                // and consumer threads repeatedly preempt one another.
+                if (number == 0x42 || number == -0x42) Preempt(*taker);
+            } else if (found->second.count < found->second.max || found->second.max <= 0) {
                 found->second.count++;
             }
             result = a0;
@@ -1313,6 +1432,7 @@ bool ThreadSyscall(lifted::Context& c, s32 number, u64& result) {
         case 0x44: {                                 // WaitSema(id)
             auto found = s.semaphores.find(a0);
             if (found == s.semaphores.end()) { result = u64(-1); return true; }
+            if (SemaReportWanted()) ++found->second.waits;
             if (found->second.count > 0) {
                 found->second.count--;
             } else if (s.current && !s.in_interrupt) {
@@ -1334,9 +1454,25 @@ bool ThreadSyscall(lifted::Context& c, s32 number, u64& result) {
             result = a0;
             return true;
         }
+        case 0x47: case 0x48: case -0x47: case -0x48: { // ReferSemaStatus / iReferSemaStatus
+            auto found = s.semaphores.find(a0);
+            if (found == s.semaphores.end()) { result = u64(-1); return true; }
+            u32 waiters = 0;
+            for (const auto& [id, thread] : s.threads)
+                if (thread->state == State::Waiting && thread->waiting_on == a0) ++waiters;
+            // ee_sema_t doubles as the status structure: count, max_count,
+            // init_count, wait_threads, attr, option.
+            const u32 fields[6] = {u32(found->second.count), u32(found->second.max),
+                                   u32(found->second.initial), waiters,
+                                   found->second.attr, found->second.option};
+            for (u32 i = 0; a1 && i < 6; ++i) m.Write(a1 + 4 * i, fields[i], 4);
+            result = 0;
+            return true;
+        }
         case 0x10: case -0x10: {                     // AddIntcHandler(cause, handler, next, arg)
             const u32 id = s.next_handler++;
             s.handlers[id] = Handler{a0, a1, u32(c.r[7])};
+            TraceIntc("register", a0, a1, u32(c.r[7]));
             result = id;
             return true;
         }

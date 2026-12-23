@@ -1,5 +1,7 @@
 /*
- * The PC settings panel: F9 (or L3 + R3 on a controller) over any game.
+ * The PC settings panel: Escape or F9 (or L3 + R3 on a controller) over any
+ * game.  Escape is the player-facing shortcut; F9 remains for existing
+ * ports, automation and developers who already use it.
  *
  * A port can put its PC settings in the game's own menus (Burnout 3's main
  * menu has PC SETTINGS); this panel is the engine's, for every port: the
@@ -7,15 +9,15 @@
  * with the PC settings (settings.h). While it is open the game gets no input.
  *
  * A port's own settings (AddPortOptions) follow as pages, each row opening
- * one: its options, then Back. A port without controls of its own (no
- * SetKeyboardMapper) has the Keyboard page: each of the DualShock 2's
- * inputs and the key that holds it (bindings.h's GameKeys) - Enter, then the
- * key to bind (Esc leaves it as it was).
+ * one: its options, then Back. A port without controls of its own has
+ * Controller and Keyboard pages: each DualShock 2 input, respectively
+ * associated with a controller button or a key (bindings.h's GameController
+ * and GameKeys).
  *
  *   Up / Down          choose
  *   Left / Right       change (Enter or Cross too; on a page's row, open it)
- *   Esc, Circle        back from a page; close
- *   F9                 close
+ *   Circle             back from a page; close
+ *   Esc, F9            close
  */
 
 #include <algorithm>
@@ -41,8 +43,9 @@ namespace {
 bool g_open = false;
 bool g_releasing = false;                // closed, the game's input held back until the keys are let go
 int g_row = 0;
-int g_page = -1;                          // a port's page open (Pages()' index), -1 the first, kKeyboard
+int g_page = -1;                          // a port's page open (Pages()' index), -1 the first, own page below
 constexpr int kKeyboard = -2;             // the Keyboard page (GameKeys)
+constexpr int kController = -3;           // the Controller page (GameController)
 int g_binding = -1;                       // the input a key is awaited for (the Keyboard page), or -1
 bool g_binding_armed = false;             // ...every key let go since it began
 
@@ -68,7 +71,7 @@ std::vector<std::string> Pages() {
 /* A row shown: the engine's setting, a page's link, a port's option, or the
    last (Close; Back on a page). */
 struct Row {
-    enum Kind { kChoice, kPage, kOption, kKeyLink, kKey, kLast } kind;
+    enum Kind { kChoice, kPage, kOption, kControllerLink, kController, kKeyLink, kKey, kLast } kind;
     int index;
 };
 
@@ -110,14 +113,18 @@ const std::vector<Choice>& Choices() {
          "PACING", {"ON", "OFF"}, "Frame pacing: pictures shown at an even pace."},
         // FRAME RATE (high_fps.h): a game at 30 pictures a second has 30
         // among its rates; one at 60 does not (the row its own, below).
-        {"Frame rate", {"30", "60", "120", "display"}, {"30 (the game's)", "60", "120", "The screen's"},
+        {"Frame rate", {"30", "60", "120", "180", "240", "display"},
+         {"30 (the game's)", "60", "120", "180", "240", "The screen's"},
          [] { return Setting("frame_rate", "30"); },
          [](const std::string& v) { SetSetting("frame_rate", v); },
-         "FRAME RATE", {"30", "60", "120", "DISPLAY"}, "Pictures a second; the game still steps at its own pace."},
-        {"Frame rate ", {"60", "120", "display"}, {"60 (the game's)", "120", "The screen's"},
+         "FRAME RATE", {"30", "60", "120", "180", "240", "DISPLAY"},
+         "Pictures a second; the game still steps at its own pace."},
+        {"Frame rate ", {"60", "120", "180", "240", "display"},
+         {"60 (the game's)", "120", "180", "240", "The screen's"},
          [] { return Setting("frame_rate", "60"); },
          [](const std::string& v) { SetSetting("frame_rate", v); },
-         "FRAME RATE", {"60", "120", "DISPLAY"}, "Pictures a second; the game still steps at its own pace."},
+         "FRAME RATE", {"60", "120", "180", "240", "DISPLAY"},
+         "Pictures a second; the game still steps at its own pace."},
         {"Texture pack", {"on", "off"}, {"On", "Off"},
          [] { return OnOff(texture_pack::Enabled()); },
          [](const std::string& v) {
@@ -162,7 +169,10 @@ std::vector<Row> Shown() {
         for (int i : Rows()) rows.push_back({Row::kChoice, i});
         const int pages = int(Pages().size());
         for (int p = 0; p < pages; ++p) rows.push_back({Row::kPage, p});
+        rows.push_back({Row::kControllerLink, 0});
         if (!bindings::PortMapsKeyboard()) rows.push_back({Row::kKeyLink, 0});
+    } else if (g_page == kController) {
+        for (int input : kKeyRows) rows.push_back({Row::kController, input});
     } else if (g_page == kKeyboard) {
         for (int input : kKeyRows) rows.push_back({Row::kKey, input});
     } else {
@@ -180,9 +190,10 @@ std::string Padded(const std::string& label) {
 }
 
 void Draw(bool force = false) {
-    std::vector<std::string> lines = {g_page == kKeyboard ? "PC SETTINGS > Keyboard   (F9 closes)"
-                                      : g_page < 0           ? "PC SETTINGS   (F9 closes)"
-                                      : "PC SETTINGS > " + Pages()[std::size_t(g_page)] + "   (F9 closes)"};
+    std::vector<std::string> lines = {g_page == kController ? "PC SETTINGS > Controller   (ESC closes)"
+                                      : g_page == kKeyboard ? "PC SETTINGS > Keyboard   (ESC closes)"
+                                      : g_page < 0           ? "PC SETTINGS   (ESC closes)"
+                                      : "PC SETTINGS > " + Pages()[std::size_t(g_page)] + "   (ESC closes)"};
     const std::vector<Row> rows = Shown();
     std::string help;
     for (int r = 0; r < int(rows.size()); ++r) {
@@ -192,6 +203,13 @@ void Draw(bool force = false) {
             text = g_page == -1 ? "Close" : "Back";
         } else if (row.kind == Row::kPage) {
             text = Pages()[std::size_t(row.index)] + "  >";
+        } else if (row.kind == Row::kControllerLink) {
+            text = "Controller  >";
+        } else if (row.kind == Row::kController) {
+            const int button = bindings::GameController().physical[row.index];
+            text = Padded(bindings::ButtonName(row.index, bindings::Style::kPlayStation)) +
+                   "< " + bindings::ButtonName(button, bindings::Style::kXbox) + " >";
+            if (r == g_row) help = "Left/Right choose the controller button";
         } else if (row.kind == Row::kKeyLink) {
             text = "Keyboard  >";
         } else if (row.kind == Row::kKey) {
@@ -227,10 +245,12 @@ void Draw(bool force = false) {
 
 /* Back from a page to the first (its row chosen), or the panel closed. */
 void Back() {
-    if (g_page >= 0 || g_page == kKeyboard) {
+    if (g_page >= 0 || g_page == kController || g_page == kKeyboard) {
         const int page = g_page;
         g_page = -1;
-        g_row = page == kKeyboard ? int(Rows().size() + Pages().size()) : int(Rows().size()) + page;
+        g_row = page == kController ? int(Rows().size() + Pages().size())
+              : page == kKeyboard   ? int(Rows().size() + Pages().size() + 1)
+                                    : int(Rows().size()) + page;
         return;
     }
     g_open = false;
@@ -248,6 +268,22 @@ void Change(int step) {
         g_page = row.index;
         g_row = 0;
         std::fprintf(stderr, "[pc menu] page %s\n", Pages()[std::size_t(g_page)].c_str());
+        return;
+    }
+    if (row.kind == Row::kControllerLink) {
+        g_page = kController;
+        g_row = 0;
+        std::fprintf(stderr, "[pc menu] page Controller\n");
+        return;
+    }
+    if (row.kind == Row::kController) {
+        const int now = bindings::GameController().physical[row.index];
+        const int count = bindings::kInputs + 1;       // NONE, then the sixteen buttons
+        const int button = ((now + 1 + step) % count + count) % count - 1;
+        bindings::SetGameController(row.index, button);
+        std::fprintf(stderr, "[pc menu] controller: %s on %s\n",
+                     bindings::ButtonName(row.index, bindings::Style::kPlayStation),
+                     bindings::ButtonName(button, bindings::Style::kXbox));
         return;
     }
     if (row.kind == Row::kKeyLink) {
@@ -292,13 +328,16 @@ std::array<bool, kInputs> Held() {
     const bool focused = WindowFocused() || KeysScripted();     // a scripted run's keys (--key) in the background too
 #ifdef _WIN32
     auto key = [&](int vk) { return focused && HostKeyDown(vk); };
-    held[kToggle] = key(VK_F9);
+    held[kToggle] = key(VK_ESCAPE) || key(VK_F9);
     held[kUp] = key(VK_UP);
     held[kDown] = key(VK_DOWN);
     held[kLeft] = key(VK_LEFT);
     held[kRight] = key(VK_RIGHT);
     held[kAccept] = key(VK_RETURN);
-    held[kBack] = key(VK_ESCAPE);
+    // Escape opens and closes the panel.  Circle is the in-panel Back
+    // control, so that a player can leave any page without changing the
+    // shortcut which brought the panel up.
+    held[kBack] = false;
 #endif
     HostPadState pad;
     if (focused && HostPad(&pad)) {
@@ -390,8 +429,8 @@ void UpdatePcMenu() {
     const std::array<bool, kInputs> now = Held();
     const bool was_open = g_open;
     auto went_down = [&](Input i) { return now[i] && !before[i]; };
-    if (g_open && g_binding >= 0 && !went_down(kToggle)) {
-        // The keys are the binding's until it is made (Esc too: not Back).
+    if (g_open && g_binding >= 0) {
+        // The keys are the binding's until it is made (Esc cancels it).
         AwaitKey();
         before = now;
         Draw();

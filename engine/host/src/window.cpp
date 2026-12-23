@@ -11,6 +11,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <Xinput.h>
 
 #include <algorithm>
 #include <atomic>
@@ -43,6 +44,88 @@ namespace {
 
 HWND g_window = nullptr;
 bool g_closed = false;
+std::vector<std::string> g_overlay_lines;      // the PC settings panel and short host notices
+struct GdiWindowedPlacement {
+    bool fullscreen = false;
+    DWORD style = 0;
+    WINDOWPLACEMENT placement{sizeof(WINDOWPLACEMENT)};
+};
+GdiWindowedPlacement g_gdi_windowed;
+
+// GDI builds do not link SDL, but the system XInput DLL is enough for the
+// common Windows controllers.  Load it at run time so older Windows installs
+// and non-XInput devices still leave the port usable without another DLL.
+using XInputGetStateProc = DWORD(WINAPI*)(DWORD, XINPUT_STATE*);
+struct XInputApi {
+    HMODULE dll = nullptr;
+    XInputGetStateProc get_state = nullptr;
+};
+
+XInputApi& XInput() {
+    static XInputApi api = [] {
+        XInputApi loaded;
+        const wchar_t* names[] = {L"xinput1_4.dll", L"xinput1_3.dll", L"xinput9_1_0.dll"};
+        for (const wchar_t* name : names) {
+            HMODULE dll = LoadLibraryW(name);
+            if (!dll) continue;
+            const auto get_state = reinterpret_cast<XInputGetStateProc>(GetProcAddress(dll, "XInputGetState"));
+            if (get_state) {
+                loaded.dll = dll;
+                loaded.get_state = get_state;
+                break;
+            }
+            FreeLibrary(dll);
+        }
+        return loaded;
+    }();
+    return api;
+}
+
+constexpr u32 kXInputDeviceBase = 0x58490000u;       // "XI", then its XInput slot
+
+u8 XInputAxis(int value) {
+    // XInput uses signed axes with up positive; a DualShock report is an
+    // unsigned byte.  Rounding preserves both end points and centre.
+    if (value >= 0) return u8(0x80 + (value * 127 + 16383) / 32767);
+    return u8(0x80 + value * 128 / 32768);
+}
+
+bool XInputPad(u32 slot, HostPadState* state) {
+    XInputApi& api = XInput();
+    if (!api.get_state || slot >= XUSER_MAX_COUNT) return false;
+    XINPUT_STATE raw{};
+    if (api.get_state(slot, &raw) != ERROR_SUCCESS) return false;
+    const XINPUT_GAMEPAD& p = raw.Gamepad;
+    HostPadState pad;
+    auto held = [&](WORD flag, int input) {
+        if (p.wButtons & flag) pad.buttons |= u16(1u << input);
+    };
+    held(XINPUT_GAMEPAD_BACK, 0);
+    held(XINPUT_GAMEPAD_LEFT_THUMB, 1);
+    held(XINPUT_GAMEPAD_RIGHT_THUMB, 2);
+    held(XINPUT_GAMEPAD_START, 3);
+    held(XINPUT_GAMEPAD_DPAD_UP, 4);
+    held(XINPUT_GAMEPAD_DPAD_RIGHT, 5);
+    held(XINPUT_GAMEPAD_DPAD_DOWN, 6);
+    held(XINPUT_GAMEPAD_DPAD_LEFT, 7);
+    held(XINPUT_GAMEPAD_LEFT_SHOULDER, 10);
+    held(XINPUT_GAMEPAD_RIGHT_SHOULDER, 11);
+    held(XINPUT_GAMEPAD_Y, 12);
+    held(XINPUT_GAMEPAD_B, 13);
+    held(XINPUT_GAMEPAD_A, 14);
+    held(XINPUT_GAMEPAD_X, 15);
+    pad.l2 = p.bLeftTrigger;
+    pad.r2 = p.bRightTrigger;
+    if (pad.l2 > XINPUT_GAMEPAD_TRIGGER_THRESHOLD) pad.buttons |= u16(1u << 8);
+    if (pad.r2 > XINPUT_GAMEPAD_TRIGGER_THRESHOLD) pad.buttons |= u16(1u << 9);
+    pad.sticks[0] = XInputAxis(p.sThumbRX);
+    pad.sticks[1] = XInputAxis(-int(p.sThumbRY));
+    pad.sticks[2] = XInputAxis(p.sThumbLX);
+    pad.sticks[3] = XInputAxis(-int(p.sThumbLY));
+    pad.family = ControllerFamily::kXbox;
+    *state = pad;
+    return true;
+}
 
 #ifdef PS2HOST_VULKAN
 std::unique_ptr<ps2gpu::Display> g_display;
@@ -117,6 +200,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM w, LPARAM l) {
     }
 }
 
+void SetGdiFullscreen(bool on);
+
 bool OpenGdiWindow(const wchar_t* title, int width, int height) {
     WNDCLASSW wc = {};
     wc.lpfnWndProc = WindowProc;
@@ -129,7 +214,62 @@ bool OpenGdiWindow(const wchar_t* title, int width, int height) {
     g_window = CreateWindowW(L"ps2host", title, WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT,
                              CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, nullptr, nullptr,
                              wc.hInstance, nullptr);
+    if (g_window && SettingOn("fullscreen")) SetGdiFullscreen(true);
     return g_window != nullptr;
+}
+
+void SetGdiFullscreen(bool on) {
+    if (!g_window || on == g_gdi_windowed.fullscreen) return;
+    if (on) {
+        g_gdi_windowed.style = DWORD(GetWindowLongPtrW(g_window, GWL_STYLE));
+        g_gdi_windowed.placement.length = sizeof(g_gdi_windowed.placement);
+        GetWindowPlacement(g_window, &g_gdi_windowed.placement);
+        MONITORINFO monitor{};
+        monitor.cbSize = sizeof(monitor);
+        GetMonitorInfoW(MonitorFromWindow(g_window, MONITOR_DEFAULTTONEAREST), &monitor);
+        SetWindowLongPtrW(g_window, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+        SetWindowPos(g_window, HWND_TOP, monitor.rcMonitor.left, monitor.rcMonitor.top,
+                     monitor.rcMonitor.right - monitor.rcMonitor.left, monitor.rcMonitor.bottom - monitor.rcMonitor.top,
+                     SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+        g_gdi_windowed.fullscreen = true;
+    } else {
+        SetWindowLongPtrW(g_window, GWL_STYLE, g_gdi_windowed.style);
+        SetWindowPlacement(g_window, &g_gdi_windowed.placement);
+        SetWindowPos(g_window, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                                                     SWP_NOOWNERZORDER);
+        g_gdi_windowed.fullscreen = false;
+    }
+}
+
+void DrawGdiOverlay(HDC dc, const RECT& client) {
+    if (g_overlay_lines.empty()) return;
+    const int screen_height = client.bottom - client.top;
+    const int line = std::max(14, screen_height / 48);
+    HFONT font = CreateFontA(-(line - 4), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, ANSI_CHARSET, OUT_DEFAULT_PRECIS,
+                             CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, FIXED_PITCH | FF_MODERN, "Consolas");
+    HGDIOBJ old_font = SelectObject(dc, font);
+    int width = 0;
+    for (const std::string& text : g_overlay_lines) {
+        SIZE size{};
+        GetTextExtentPoint32A(dc, text.c_str(), int(text.size()), &size);
+        width = std::max(width, int(size.cx));
+    }
+    const int screen_width = client.right - client.left;
+    width = std::min(std::max(1, screen_width - 16), width + line);
+    const int height = std::min(std::max(1, screen_height - 16), int(g_overlay_lines.size()) * line + line / 2);
+    const RECT panel{8, 8, 8 + width, 8 + height};
+    HBRUSH background = CreateSolidBrush(RGB(16, 20, 32));
+    FillRect(dc, &panel, background);
+    DeleteObject(background);
+    SetBkMode(dc, TRANSPARENT);
+    for (std::size_t i = 0; i < g_overlay_lines.size(); ++i) {
+        const std::string& text = g_overlay_lines[i];
+        const bool chosen = !text.empty() && text[0] == '>';
+        SetTextColor(dc, chosen ? RGB(255, 210, 60) : i == 0 ? RGB(120, 190, 255) : RGB(235, 235, 235));
+        TextOutA(dc, line / 2 + 8, int(i) * line + line / 4 + 8, text.c_str(), int(text.size()));
+    }
+    SelectObject(dc, old_font);
+    DeleteObject(font);
 }
 
 void PresentGdi() {
@@ -155,6 +295,7 @@ void PresentGdi() {
     SetStretchBltMode(dc, HALFTONE);
     StretchDIBits(dc, 0, 0, client.right, client.bottom, 0, 0, LONG(w), LONG(h), pixels.data(), &info,
                   DIB_RGB_COLORS, SRCCOPY);
+    DrawGdiOverlay(dc, client);
     ReleaseDC(g_window, dc);
 }
 
@@ -486,16 +627,25 @@ bool HostPad(HostPadState* state) {
         return true;
     }
 #endif
-    (void)state;
-    return false;   // the GDI window has none
+    for (u32 slot = 0; slot < XUSER_MAX_COUNT; ++slot)
+        if (XInputPad(slot, state)) return true;
+    return false;
 }
 
 std::vector<HostDevice> WindowControllers() {
     std::vector<HostDevice> list;
 #ifdef PS2HOST_VULKAN
-    if (g_display)
+    if (g_display) {
         for (const auto& c : g_display->Controllers()) list.push_back({c.id, c.name, Family(c.family)});
+        return list;
+    }
 #endif
+    for (u32 slot = 0; slot < XUSER_MAX_COUNT; ++slot) {
+        HostPadState pad;
+        if (XInputPad(slot, &pad))
+            list.push_back({kXInputDeviceBase + slot, "XInput controller " + std::to_string(slot + 1),
+                            ControllerFamily::kXbox});
+    }
     return list;
 }
 
@@ -507,8 +657,8 @@ bool WindowControllerPad(u32 id, HostPadState* state) {
         return true;
     }
 #endif
-    (void)id, (void)state;
-    return false;
+    return id >= kXInputDeviceBase && id < kXInputDeviceBase + XUSER_MAX_COUNT &&
+           XInputPad(id - kXInputDeviceBase, state);
 }
 
 void HostRumbleOf(u32 id, u8 large, u8 small) {
@@ -590,7 +740,10 @@ bool PumpWindow() {
         return !g_closed;
     }
 #endif
-    if (g_window) PresentGdi();
+    if (g_window) {
+        PresentGdi();
+        UpdatePcMenu();                 // GDI has no SDL pump to do this for us
+    }
     return !g_closed;                  // a game's EXIT GAME (QuitGame) with no window too
 }
 
@@ -598,12 +751,13 @@ void SetWindowFullscreen(bool on) {
     SetSettingOn("fullscreen", on);
 #ifdef PS2HOST_VULKAN
     if (g_display) g_display->SetFullscreen(on);
+    else SetGdiFullscreen(on);
+#else
+    SetGdiFullscreen(on);
 #endif
 }
 
 namespace {
-
-std::vector<std::string> g_overlay_lines;      // SetWindowOverlay's: the panel's, a notice's
 
 // Draws the lines as the window's overlay (none when empty).
 void DrawOverlay(const std::vector<std::string>& lines) {

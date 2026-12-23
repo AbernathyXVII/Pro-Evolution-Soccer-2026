@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "ps2host/profile.h"
 #include "ps2host/run.h"
 #include "ps2host/vu.h"
 #include "ps2rt/generated.h"
@@ -62,6 +63,11 @@ u8* Memory::Translate(u32 address, u32 size) {
         default:
             break;
     }
+    for (MappedRegion& region : mapped_) {
+        const u64 end = u64(region.address) + region.bytes.size();
+        if (address >= region.address && u64(address) + size <= end)
+            return region.bytes.data() + (address - region.address);
+    }
     // The other windows, by the address's top byte (each lies within one):
     // the scratchpad and the device registers are reached a great deal.
     auto in = [&](u32 base, u32 size, std::vector<u8>& bytes) -> u8* {
@@ -76,6 +82,19 @@ u8* Memory::Translate(u32 address, u32 size) {
         case 0x1F: return in(kBiosBase, kBiosSize, bios_);
         default: return nullptr;
     }
+}
+
+u8* Memory::MapZeroed(u32 address, u32 size) {
+    if (!size) return nullptr;
+    address = Physical(address);
+    if (u8* existing = Translate(address, size)) return existing;
+    if (u64(address) + size > 0x100000000ULL) return nullptr;
+    for (const MappedRegion& region : mapped_) {
+        const u64 begin = region.address, end = begin + region.bytes.size();
+        if (u64(address) < end && begin < u64(address) + size) return nullptr;
+    }
+    mapped_.push_back({address, std::vector<u8>(size)});
+    return mapped_.back().bytes.data();
 }
 
 namespace {
@@ -103,7 +122,11 @@ u64 Memory::Read(u32 address, u32 size) {
         JoinVif1("read", address);
     }
     u8* bytes = Translate(address, size);
-    if (!bytes) throw MemoryFault{address, false};
+    if (!bytes) {
+        std::printf("guest read fault at 0x%08X (%u bytes)\n%s", unsigned(address), unsigned(size),
+                    NativeStack().c_str());
+        throw MemoryFault{address, false};
+    }
     u64 value = 0;
     std::memcpy(&value, bytes, size);        // the EE and the host are both little-endian
     const int index = HookIndex(address & ~3u);

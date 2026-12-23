@@ -21,6 +21,8 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <mutex>
 
 #include "ps2host/memory.h"
@@ -66,6 +68,15 @@ constexpr u32 kZret = 1u << 6, kCue = 1u << 7, kCmpe = 1u << 8, kOvfe = 1u << 9;
 constexpr u32 kEqUf = 1u << 10, kOvFf = 1u << 11;
 constexpr u32 kFirstCause = 9;              // INTC: TIM0 is 9, TIM3 12
 
+// Kept opt-in: timer 2 is the SDK's alarm source, so a concise trace of its
+// setup and deliveries makes a stalled boot diagnosable without changing its
+// timing.  Limit it because games can program a periodic timer every frame.
+bool TimerTraceWanted() {
+    static const bool wanted = std::getenv("PS2HOST_TIMER_TRACE") != nullptr;
+    return wanted;
+}
+std::atomic<u32> g_timer_trace_events{0};
+
 struct Timer {
     u32 mode = 0, comp = 0, hold = 0;
     u32 origin_count = 0;                   // the count at origin_ns
@@ -106,6 +117,12 @@ u32 CountAt(const Timer& t, u64 ticks) {
     return u32((u64(t.origin_count) + ticks) % Period(t));
 }
 
+void TraceTimer2(const char* event, const Timer& t) {
+    if (!TimerTraceWanted() || g_timer_trace_events.fetch_add(1) >= 64) return;
+    std::fprintf(stderr, "[timer2] %s mode=0x%04X comp=0x%04X count=0x%04X\n",
+                 event, t.mode, t.comp, CountAt(t, Ticks(t, NowNs())));
+}
+
 // How many times the count is `target` within ticks (from, to] after the origin.
 u64 Passes(const Timer& t, u64 from, u64 to, u64 target) {
     const u64 period = Period(t), start = t.origin_count;
@@ -142,6 +159,7 @@ void InstallTimers() {
             t.origin_count = u32(value) & 0xFFFF;
             t.origin_ns = NowNs();
             t.checked = 0;
+            if (n == 2) TraceTimer2("count write", t);
         });
         m.OnRead(base + 0x10, [n](u32, u64) {
             Timers& s = T();
@@ -157,6 +175,7 @@ void InstallTimers() {
             const u32 v = u32(value);
             const u32 flags = (t.mode & (kEqUf | kOvFf)) & ~(v & (kEqUf | kOvFf));
             t.mode = (v & 0x3FF) | flags;
+            if (n == 2) TraceTimer2("mode write", t);
         });
         m.OnRead(base + 0x20, [n](u32, u64) {
             Timers& s = T();
@@ -169,6 +188,7 @@ void InstallTimers() {
             Timer& t = s.t[n];
             Rebase(t, NowNs());
             t.comp = u32(value) & 0xFFFF;
+            if (n == 2) TraceTimer2("compare write", t);
         });
     }
 }
@@ -212,7 +232,10 @@ void DeliverTimers() {
                 if (t.mode & kOvfe) { t.mode |= kOvFf; raise = true; }
             }
             t.checked = ticks;
-            if (raise) due |= 1u << n;
+            if (raise) {
+                if (n == 2) TraceTimer2("interrupt due", t);
+                due |= 1u << n;
+            }
         }
     }
     // Handlers run without the lock: they read and write the timers.

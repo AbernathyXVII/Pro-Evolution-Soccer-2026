@@ -18,10 +18,11 @@ printing how far it got.
 
 Some code only exists at run time: kept as data and copied out - a kernel
 extension, an overlay - and run where it was copied to. The host records each
-such call it meets with the code's source in the executable (--discover); this
-translates those at their run addresses and builds again, until a run finds
-nothing new. They are translated, not verified: nothing tests them against the
-interpreter, which never sees them run.
+such call it meets with its source (--discover), together with an EE RAM
+snapshot when the source was an AFS read buffer. This translates those at their
+run addresses and builds again, until a run finds nothing new. They are
+translated, not verified: nothing tests them against the interpreter, which
+never sees them run.
 
 Nothing from the disc is built into the port: the executable is loaded at run
 time, from the game's extracted/ directory.
@@ -64,9 +65,14 @@ sys.path[:0] = [HERE, os.path.dirname(HERE)]
 
 from ps2decomp import cppcheck, gaps, lift, naming, overlay  # noqa: E402
 from ps2decomp import game as game_config  # noqa: E402
+from ps2decomp.r5900 import DISASM  # noqa: E402
 import vurecomp  # noqa: E402
 
 _FUNCTION = re.compile(r"^void F_([0-9A-F]{8})\(lifted::Context& c\) \{$", re.M)
+_DIRECT_PREFETCH_LIMIT = 24
+_DIRECT_PREFETCH_RECENT = 64
+_RUNTIME_DIRECT_PREFETCH_LIMIT = 12
+_RUNTIME_DIRECT_CALL = re.compile(r"lifted::(?:Call|TailCall)\(c, 0x([0-9A-F]{8})u")
 
 
 def translated_functions(directory: str) -> list:
@@ -79,7 +85,7 @@ def translated_functions(directory: str) -> list:
     return sorted(found)
 
 
-def dispatch_source(addresses, names: dict, untranslated=(), sizes=None) -> str:
+def dispatch_source(addresses, names: dict, untranslated=(), sizes=None, discovered_sizes=None) -> str:
     """The dispatch table: every translated function, by address, with its name
     where one is known; functions with no translation are listed with no code, so
     a call to one is reported by name."""
@@ -88,12 +94,19 @@ def dispatch_source(addresses, names: dict, untranslated=(), sizes=None) -> str:
     lines += ["void F_%08X(lifted::Context& c);" % a for a in addresses]
     lines += ["", "extern const ps2host::FunctionEntry kGuestFunctions[] = {"]
     present = set(addresses)
+    # Functions lifted from run-time RAM have no entry in the static database.
+    # Their recovered extent is a byte signature, so FindCopy only reuses a
+    # translation when the complete routine is present at a second address.
+    # Static functions retain the exact sizes recorded by the analysis.
+    discovered_sizes = discovered_sizes or {}
     for address in entries:
         name = names.get(address)
         label = '"%s"' % name.replace('"', "") if name else "nullptr"
         code = "F_%08X" % address if address in present else "nullptr"
-        lines.append("    {0x%08Xu, %s, %s, %du}," % (address, code, label,
-                                                   (sizes or {}).get(address, 0)))
+        size = (sizes or {}).get(address, 0)
+        if not size:
+            size = discovered_sizes.get(address, 0)
+        lines.append("    {0x%08Xu, %s, %s, %du}," % (address, code, label, size))
     lines += ["};", "extern const std::size_t kGuestFunctionCount = %d;" % len(entries), ""]
     return "\n".join(lines)
 
@@ -130,7 +143,7 @@ def overlays_source(game, out: str, pairs=()) -> str:
                     "using namespace lifted;", "", "namespace %s {" % space, "",
                     "/* Reached at run time; no function in the overlay's analysis starts "
                     "there. NOT VERIFIED. */", ""]
-            body += [text for _source, text in (found[a] for a in sorted(found))]
+            body += [text for _source, text, _size in (found[a] for a in sorted(found))]
             _write_if_changed(os.path.join(out, wrapper), "\n".join(body + ["}", ""]))
         for name in sorted(os.listdir(translated)):
             if name.endswith(".cpp"):
@@ -183,10 +196,193 @@ def discovered_pairs(path: str) -> set:
                 (line.split() for line in handle if line.strip())}
 
 
+def discovered_pairs_in_order(path: str) -> list:
+    """Each discovered (run, source) pair, once, in the order a run found it."""
+    if not os.path.exists(path):
+        return []
+    ordered, seen = [], set()
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            run, source = (int(value, 16) for value in line.split())
+            pair = run, source
+            if pair not in seen:
+                ordered.append(pair)
+                seen.add(pair)
+    return ordered
+
+
+def runtime_copy_sections(ram: bytes, pairs) -> list:
+    """The run-addressed RAM ranges that are byte-for-byte copies of a source.
+
+    An AFS overlay is usually left in its disc-read buffer, then copied to its
+    execution address.  A discovered pair gives one matching point; extend it
+    over that one contiguous copy so a lifted function can also see its jump
+    tables, without making every lift scan a 32 MB RAM dump.  A loader may
+    relocate an immediate after the matching prefix, so retain at least the
+    proved runtime function too.
+    """
+    limit = len(ram)
+    spans = set()
+    # A single copied module is small in practice.  The cap also prevents two
+    # unrelated zero-filled areas from becoming an accidentally huge section.
+    maximum_copy = 1 << 20
+    for run, source in pairs:
+        if run == source or run >= limit or source >= limit or ram[run:run + 32] != ram[source:source + 32]:
+            continue
+        # A pair whose matching prefix is merely cleared RAM can extend for
+        # the whole cap in both directions.  It is not an overlay routine,
+        # and would otherwise leave a large, useless cache entry behind.
+        try:
+            function_size = gaps.function_extent(ram[run:run + gaps.MAX_FUNCTION], run, run)
+        except ValueError:
+            continue
+        back = 0
+        while back < maximum_copy and run > back and source > back and ram[run - back - 1] == ram[source - back - 1]:
+            back += 1
+        forward = 0
+        while (forward < maximum_copy and run + forward < limit and source + forward < limit and
+               ram[run + forward] == ram[source + forward]):
+            forward += 1
+        # A load-time relocation can make the byte-for-byte match end inside
+        # a real routine.  Its live code is still safe to retain: the matching
+        # entry prefix proves provenance and function_extent proved its own
+        # exit.  Without this, the next generate sees only the prefix and
+        # reports a spurious "no return found".
+        start, end = run - back, max(run + forward, run + function_size)
+        if end - start >= 32:
+            spans.add((start, end))
+    return [(ram[start:end], start) for start, end in sorted(spans)]
+
+
+def runtime_direct_sections(ram: bytes, pairs, static_ranges=()) -> list:
+    """The self-addressed RAM routines a disc overlay installs directly.
+
+    A few overlays are read straight to their execution address, so discovery
+    records ``run == source`` rather than a byte-for-byte source copy.  Their
+    RAM must survive the next run just like ordinary copied overlays: that
+    next run may have reused the address before ``port.generate`` sees it.
+    Do not retain the executable's normal resident code -- it is already in
+    the ELF and would turn the small runtime cache into a second full image.
+    """
+    limit = len(ram)
+    spans = set()
+    for run, source in pairs:
+        if run != source or run >= limit or any(lo <= run < hi for lo, hi in static_ranges):
+            continue
+        try:
+            extent = gaps.function_extent(ram[run:run + gaps.MAX_FUNCTION], run, run)
+        except ValueError:
+            continue
+        # A real direct call can legitimately be a two-instruction leaf or
+        # tail stub.  ``function_extent`` has already proved its control-flow
+        # exit, and only addresses outside the static executable reach here.
+        if extent >= 8:
+            spans.add((run, min(run + extent, limit)))
+    return [(ram[start:end], start) for start, end in sorted(spans)]
+
+
+_RUNTIME_COPY_CACHE = re.compile(r"^([0-9A-F]{8})-([0-9A-F]{8})\.bin$")
+
+
+def runtime_copy_cache(game) -> str:
+    """The durable, small copies of AFS overlays seen at run time.
+
+    ``runtime-ram.bin`` is deliberately just the most recent crash snapshot.
+    An overlay can already have been freed or reused by the time a later
+    missing routine stops the game, so it must not be the only source for
+    translations that a previous run already proved are live code.
+    """
+    return game.path(os.path.join(game.build, "port", "runtime-code"))
+
+
+def cached_runtime_copy_sections(game, pairs=()) -> list:
+    """Load valid copied or directly executed overlay sections from earlier runs."""
+    directory = runtime_copy_cache(game)
+    if not os.path.isdir(directory):
+        return []
+    found = []
+    for filename in sorted(os.listdir(directory)):
+        match = _RUNTIME_COPY_CACHE.fullmatch(filename)
+        if not match:
+            continue
+        start, end = (int(value, 16) for value in match.groups())
+        if end <= start:
+            continue
+        path = os.path.join(directory, filename)
+        try:
+            with open(path, "rb") as handle:
+                data = handle.read()
+        except OSError:
+            continue
+        if len(data) != end - start:
+            continue
+        # Older versions could cache a multi-megabyte all-zero range just
+        # because its endpoints compared equal.  Do not let such a legacy
+        # cache become jump-table evidence for a later translation.
+        valid = not pairs
+        for run, source in pairs:
+            if not start <= run < end:
+                continue
+            try:
+                gaps.function_extent(data[run - start:run - start + gaps.MAX_FUNCTION], run, run)
+                valid = True
+                break
+            except ValueError:
+                continue
+        if valid:
+            found.append((data, start))
+    return found
+
+
+def cache_runtime_copy_sections(game, sections) -> None:
+    """Keep each byte-for-byte copied module after its live snapshot is gone."""
+    if not sections:
+        return
+    directory = runtime_copy_cache(game)
+    os.makedirs(directory, exist_ok=True)
+    for data, start in sections:
+        path = os.path.join(directory, "%08X-%08X.bin" % (start, start + len(data)))
+        try:
+            with open(path, "rb") as handle:
+                if handle.read() == data:
+                    continue
+        except OSError:
+            pass
+        temporary = path + ".tmp"
+        with open(temporary, "wb") as handle:
+            handle.write(data)
+        os.replace(temporary, path)
+
+
+def diagnostic_runtime_copy_sections(game, pairs) -> list:
+    """Recover a valid captured overlay from an explicit port diagnostic.
+
+    This is only a bootstrap fallback for a pre-cache build: every returned
+    section is still accepted only when its run and source bytes match.  New
+    ports do not need diagnostics once ``runtime-code`` has been populated.
+    """
+    root = game.path(os.path.join(game.build, "port", "diagnostics"))
+    if not os.path.isdir(root):
+        return []
+    found = []
+    for directory, _subdirectories, filenames in os.walk(root):
+        for filename in sorted(filenames):
+            if not filename.endswith(".ram"):
+                continue
+            try:
+                with open(os.path.join(directory, filename), "rb") as handle:
+                    found += runtime_copy_sections(handle.read(), pairs)
+            except OSError:
+                continue
+    return found
+
+
 def discovered_functions(game, path: str, pairs=None) -> dict:
-    """{run address: C++} for the code runs found copied at run time, translated
-    at their run addresses from the executable's bytes - or, for an overlay
-    (`game` is one), from the overlay's, given its `pairs`."""
+    """{run address: (source address, C++, byte extent)} for code found copied at run time, translated
+    at their run addresses from the executable's bytes, or from the previous
+    run's RAM snapshot when an AFS overlay supplied the code."""
     if pairs is None:
         pairs = discovered_pairs(path)
     if not pairs:
@@ -194,20 +390,159 @@ def discovered_functions(game, path: str, pairs=None) -> dict:
     elf = game.load_elf()
     section = elf.exec_sections[0]
     image = elf.section_data(section)
+    ram_path = game.path(os.path.join(game.build, "port", "runtime-ram.bin"))
+    ram = None
+    if os.path.isfile(ram_path):
+        with open(ram_path, "rb") as handle:
+            ram = handle.read()
     # A run is lifted from a slice of the image; its jump tables lie elsewhere
-    # in it (Burnout 3's 0x00242AA0 reaches 0x00242BD0 through one).
-    lift.use_sections([(image, section.addr)] + [(elf.section_data(s), s.addr) for s in elf.sections
-                                                  if s.is_alloc and s.size and s is not section and s.type != 8])
+    # in it (Burnout 3's 0x00242AA0 reaches 0x00242BD0 through one).  The
+    # compact runtime copy sections provide the same context for an overlay.
+    static_ranges = [(section.addr, section.addr + len(image))]
+    live_copies = runtime_copy_sections(ram, pairs) if ram is not None else []
+    live_direct = runtime_direct_sections(ram, pairs, static_ranges) if ram is not None else []
+    cache = cached_runtime_copy_sections(game, pairs)
+    captured = live_copies + live_direct + cache
+    # Older builds only kept the moving full-RAM dump.  Use a deliberately
+    # saved diagnostic once to seed the durable cache, never arbitrary RAM.
+    missing = {run for run, source in pairs if source != run and not any(
+        start <= run < start + len(data) for data, start in captured)}
+    if missing:
+        diagnostics = diagnostic_runtime_copy_sections(game, pairs)
+        cache_runtime_copy_sections(game, diagnostics)
+        captured += diagnostics
+    cache_runtime_copy_sections(game, live_copies + live_direct)
+    # Exact duplicate sections add no useful jump-table evidence and make
+    # pointer discovery needlessly expensive.
+    unique_copies, seen_copies = [], set()
+    for data, start in captured:
+        key = start, len(data), data[:32]
+        if key not in seen_copies:
+            unique_copies.append((data, start))
+            seen_copies.add(key)
+    sections = [(image, section.addr)] + [(elf.section_data(s), s.addr) for s in elf.sections
+                                           if s.is_alloc and s.size and s is not section and s.type != 8]
+    sections += unique_copies
+    lift.use_sections(sections)
     found = {}
     for run, source in sorted(pairs):
-        offset = source - section.addr
-        code = image[offset:offset + gaps.MAX_FUNCTION]
-        try:
-            length = gaps.function_extent(code, run, run)
-            found[run] = (source, lift.lift_function(code, run, run, run + length))
-        except (ValueError, lift.Refused) as exc:
-            print("  cannot translate the code at 0x%08X (from 0x%08X): %s" % (run, source, exc))
+        if section.addr <= source < section.addr + len(image):
+            candidates = [image[source - section.addr:source - section.addr + gaps.MAX_FUNCTION]]
+        else:
+            # A copied overlay must come from a snapshot where its copy was
+            # proved intact, or from the durable cache made from such a
+            # snapshot.  Reading arbitrary current RAM here used to erase its
+            # translation after the loader reused that memory for a later UI.
+            candidates = [data[run - start:run - start + gaps.MAX_FUNCTION]
+                          for data, start in unique_copies if start <= run < start + len(data)]
+        if not candidates and source == run and ram is not None and run < len(ram):
+            # A directly executed runtime routine has no separate source to
+            # compare.  Its current bytes remain the best first observation.
+            candidates = [ram[run:run + gaps.MAX_FUNCTION]]
+        if not candidates:
+            print("  cannot translate the code at 0x%08X (from 0x%08X): no captured runtime copy" %
+                  (run, source))
+            continue
+        for code in candidates:
+            # A loader can adjust a copied routine after it has been placed at
+            # its execution address (for example, replacing the source
+            # routine's frame-specific epilogue).  The discovered source is
+            # useful provenance, but the target's live bytes are the program
+            # that will actually run.
+            try:
+                length = gaps.function_extent(code, run, run)
+                found[run] = (source, lift.lift_function(code, run, run, run + length), length)
+                break
+            except (ValueError, lift.Refused) as exc:
+                last = exc
+        else:
+            print("  cannot translate the code at 0x%08X (from 0x%08X): %s" % (run, source, last))
     return found
+
+
+def direct_call_targets(game, observed, excluded=()) -> dict:
+    """A small, one-hop prefetch set for calls from code a run actually reached.
+
+    A run normally stops at the first missing target.  Its previously reached
+    routines nevertheless expose a few direct JAL targets in the main ELF.
+    Translating only those targets avoids another complete boot for a callee
+    that is already statically known to be reachable.  This deliberately does
+    not follow calls from prefetched code, touch overlays, or scan the rest of
+    the database.
+    """
+    elf = game.load_elf()
+    section = elf.exec_sections[0]
+    image = elf.section_data(section)
+    functions = {f["addr"]: f for f in game.load_database()["functions"] if f["size"]}
+    excluded = set(excluded)
+    callers = {}
+    for address in observed:
+        function = functions.get(address)
+        if not function:
+            continue
+        end = address + function["size"]
+        if address < section.addr or end > section.addr + len(image):
+            continue
+        for at in range(address, end, 4):
+            word = struct.unpack_from("<I", image, at - section.addr)[0]
+            target = DISASM.decode(word, at).target
+            if target in functions and target not in excluded:
+                callers.setdefault(target, set()).add(address)
+    ordered = sorted(callers, key=lambda target: (-len(callers[target]), target))
+    return {target: callers[target] for target in ordered[:_DIRECT_PREFETCH_LIMIT]}
+
+
+def runtime_direct_call_targets(game, discovered, observed, excluded=()) -> dict:
+    """A bounded prefetch set from direct calls in actually reached runtime code.
+
+    Many games call small main-ELF helpers from code that their static analysis
+    did not split into named functions.  The lifted text of a reached runtime
+    routine still contains those direct calls.  Following a small one-hop set
+    avoids another complete boot for each helper, while restricting targets to
+    the main executable and retaining the normal ``function_extent`` lift
+    validation below.
+    """
+    elf = game.load_elf()
+    section = elf.exec_sections[0]
+    first, end = section.addr, section.addr + len(elf.section_data(section))
+    excluded = set(excluded)
+    callers = {}
+    for caller in observed:
+        found = discovered.get(caller)
+        if not found:
+            continue
+        for text in _RUNTIME_DIRECT_CALL.findall(found[1]):
+            target = int(text, 16)
+            if first <= target < end and target not in excluded:
+                callers.setdefault(target, set()).add(caller)
+    ordered = sorted(callers, key=lambda target: (-len(callers[target]), target))
+    return {target: callers[target] for target in ordered[:_RUNTIME_DIRECT_PREFETCH_LIMIT]}
+
+
+def persisted_prefetch_targets(directory: str) -> set:
+    """Direct targets selected in an earlier generation.
+
+    A direct target is not written to ``discovered.txt`` when it runs: it is
+    already in the dispatch table.  Forgetting it merely because the moving
+    recent-call window no longer contains its caller makes a later boot stop
+    at an address that a previous build had already passed.  Keep precisely
+    the targets chosen from reached code, not a broad database-derived set.
+    """
+    state = os.path.join(directory, "prefetched_targets.json")
+    if os.path.isfile(state):
+        try:
+            with open(state, encoding="utf-8") as handle:
+                return {int(address) for address in json.load(handle)}
+        except (OSError, TypeError, ValueError, json.JSONDecodeError):
+            # The generated sources are a compatible fallback for builds
+            # made before the state file existed.
+            pass
+    targets = set()
+    for filename in os.listdir(directory):
+        match = re.fullmatch(r"prefetched_([0-9A-F]{8})\.cpp", filename)
+        if match:
+            targets.add(int(match.group(1), 16))
+    return targets
 
 
 def generate(game) -> str:
@@ -223,31 +558,98 @@ def generate(game) -> str:
                     if f["size"] and f["addr"] not in set(addresses)]
     out = game.path(os.path.join(game.build, "port", "generated"))
     os.makedirs(out, exist_ok=True)
-    pairs = discovered_pairs(game.path(os.path.join(game.build, "port", "discovered.txt")))
+    discovered_path = game.path(os.path.join(game.build, "port", "discovered.txt"))
+    pairs = discovered_pairs(discovered_path)
+    observed = {run for run, _source in pairs}
     # Code found in an overlay's range is the overlay's to translate.
     ranges = [r for relative in game.overlays
               for r in game_config.load(game.path(relative)).code_ranges]
     in_overlay = {p for p in pairs if p[0] == p[1] and any(lo <= p[0] < hi for lo, hi in ranges)}
     discovered = discovered_functions(game, "", pairs - in_overlay)
+    recent = [run for run, _source in discovered_pairs_in_order(discovered_path)][-_DIRECT_PREFETCH_RECENT:]
+    excluded = set(addresses) | observed
+    selected_prefetch = direct_call_targets(game, recent, excluded)
+    selected_prefetch.update(runtime_direct_call_targets(game, discovered, recent, excluded))
+    # A selected direct target is lifted from the executable, as an executed
+    # static address would be.  Retain prior selections: calls to one are not
+    # recorded as a fresh discovery, and removing it would regress a branch
+    # reached again after its caller falls out of the recent-call window.
+    prefetched = (persisted_prefetch_targets(out) | set(selected_prefetch)) - set(addresses) - observed
+    _write_if_changed(os.path.join(out, "prefetched_targets.json"),
+                      json.dumps(sorted(prefetched)) + "\n")
+    if prefetched:
+        discovered.update(discovered_functions(game, "", {(target, target) for target in prefetched}))
     # What the analysis has since found is translated - and verified - with the rest.
     discovered = {a: v for a, v in discovered.items() if a not in set(addresses)}
-    copies = ['#include "ps2rt/lifted.h"', "", "using namespace generated;",
-              "using namespace lifted;", "",
-              "/* Code found copied at run time, translated at its run address. NOT VERIFIED. */",
-              ""]
-    for run, (source, text) in sorted(discovered.items()):
-        if source == run:
-            copies += ["/* 0x%08X: reached at run time; no function in the analysis starts "
-                       "here */" % run, text]
-            names.setdefault(run, "found at run time")
-        else:
-            copies += ["/* 0x%08X: a copy of the executable's code at 0x%08X */" % (run, source),
-                       text]
-            names.setdefault(run, "copy of 0x%08X" % source)
-    _write_if_changed(os.path.join(out, "discovered.cpp"), "\n".join(copies) + "\n")
+    prefetched = set(prefetched) & set(discovered)
+    # A single discovered.cpp becomes expensive to recompile as a run grows.
+    # Keep completed chunks immutable.  New discoveries go in their own
+    # append-only sources, so a compiler never has to overwrite the last
+    # large discovered chunk while the port is iterating.
+    order, seen = [], set()
+    for run, _source in discovered_pairs_in_order(discovered_path):
+        if run in discovered and run not in seen:
+            order.append(run)
+            seen.add(run)
+    order += sorted((set(discovered) - seen) - prefetched)
+    state = os.path.join(out, "discovered_chunks.json")
+    if os.path.exists(state):
+        with open(state, encoding="utf-8") as handle:
+            completed = json.load(handle)
+    else:
+        # Complete the existing groups once.  A partial final group becomes
+        # append-only files below; it need never be recompiled in place.
+        completed = order[:len(order) // 16 * 16]
+        _write_if_changed(state, json.dumps(completed) + "\n")
+
+    def write_chunk(filename, runs):
+        copies = ['#include "ps2rt/lifted.h"', "", "using namespace generated;",
+                  "using namespace lifted;", "",
+                  "/* Code found copied at run time, translated at its run address. NOT VERIFIED. */",
+                  ""]
+        for run in runs:
+            source, text, _size = discovered[run]
+            if run in prefetched:
+                copies += ["/* 0x%08X: direct target of code reached at run time. NOT VERIFIED. */" % run, text]
+                names.setdefault(run, "direct target of code reached at run time")
+            elif source == run:
+                copies += ["/* 0x%08X: reached at run time; no function in the analysis starts "
+                           "here. NOT VERIFIED. */" % run, text]
+                names.setdefault(run, "found at run time")
+            else:
+                copies += ["/* 0x%08X: a copy of code at 0x%08X */" % (run, source),
+                           text]
+                names.setdefault(run, "copy of 0x%08X" % source)
+        _write_if_changed(os.path.join(out, filename), "\n".join(copies) + "\n")
+
+    chunks = set()
+    completed = [run for run in completed if run in discovered]
+    for number, first in enumerate(range(0, len(completed), 16)):
+        filename = "discovered_%03d.cpp" % number
+        chunks.add(filename)
+        write_chunk(filename, completed[first:first + 16])
+    completed_set = set(completed)
+    for number, run in enumerate(run for run in order if run not in completed_set):
+        filename = "discovered_extra_%03d.cpp" % number
+        chunks.add(filename)
+        write_chunk(filename, [run])
+    # A target's own address is a stable filename, so adding a new reached
+    # caller does not recompile the direct targets selected by earlier runs.
+    for run in sorted(prefetched):
+        filename = "prefetched_%08X.cpp" % run
+        chunks.add(filename)
+        write_chunk(filename, [run])
+    for stale in os.listdir(out):
+        generated = stale.startswith("discovered_") or stale.startswith("prefetched_")
+        if generated and stale.endswith(".cpp") and stale not in chunks:
+            os.remove(os.path.join(out, stale))
+    legacy = os.path.join(out, "discovered.cpp")
+    if os.path.exists(legacy):
+        os.remove(legacy)
     path = os.path.join(out, "dispatch.cpp")
     sizes = {f["addr"]: f["size"] for f in database["functions"]}
-    text = dispatch_source(sorted(set(addresses) | set(discovered)), names, untranslated, sizes)
+    discovered_sizes = {address: value[2] for address, value in discovered.items()}
+    text = dispatch_source(sorted(set(addresses) | set(discovered)), names, untranslated, sizes, discovered_sizes)
     _write_if_changed(path, text)
     # Named so that the overlays' own sources (overlay_*.cpp) never take it for one.
     _write_if_changed(os.path.join(out, "dispatch_overlays.cpp"),
@@ -488,6 +890,10 @@ def discoveries_path(game) -> str:
     return game.path(os.path.join(game.build, "port", "discovered.txt"))
 
 
+def runtime_ram_path(game) -> str:
+    return game.path(os.path.join(game.build, "port", "runtime-ram.bin"))
+
+
 def run(game, executable: str, extra) -> int:
     elf = game.path(os.path.join(game.extracted, game.executable))
     if not os.path.exists(elf):
@@ -496,14 +902,30 @@ def run(game, executable: str, extra) -> int:
     with open(report, "w", encoding="utf-8") as out:
         disc = game.path(game.iso) if game.iso else ""
         options = ["--disc", disc] if disc and os.path.exists(disc) else []
+        # Match a normal double-click launch: discovery runs must exercise the
+        # same persistent PS2-card adapter, rather than silently reporting
+        # every slot absent because no --memcard directory was supplied.
+        card = os.path.join(os.path.dirname(os.path.abspath(executable)), "memcard")
+        options += ["--memcard", card]
+        # A direct discovery run does not execute the Windows launcher's
+        # bootstrap, so carry game-specific compatibility policy explicitly.
+        # Appending it before `extra` keeps an ad-hoc test --setting authoritative.
+        for key, value in sorted(game.run_settings.items()):
+            options += ["--setting", "%s=%s" % (key, value)]
         timeout = HOST_TIMEOUT_SECONDS
         extra = list(extra)
         if "--timeout" in extra and extra.index("--timeout") + 1 < len(extra):
             timeout = int(extra[extra.index("--timeout") + 1])
         try:
+            capture_ram = [] if "--dump-ram" in extra else ["--dump-ram", runtime_ram_path(game)]
+            # A discovery run is non-interactive: a modal Windows error dialog
+            # would otherwise keep the old executable open and block the next
+            # incremental link.  Normal launches do not receive this flag.
+            run_env = _game_env()
+            run_env["PS2HOST_NO_ERROR_DIALOG"] = "1"
             result = subprocess.run([executable, elf, "--discover", discoveries_path(game)]
-                                    + options + list(extra), stdout=out, stderr=subprocess.STDOUT,
-                                    timeout=timeout + HOST_GRACE_SECONDS, env=_game_env())
+                                    + capture_ram + options + list(extra), stdout=out, stderr=subprocess.STDOUT,
+                                    timeout=timeout + HOST_GRACE_SECONDS, env=run_env)
             code = result.returncode
         except subprocess.TimeoutExpired:
             # The host stops itself at its own time limit; outliving it by this

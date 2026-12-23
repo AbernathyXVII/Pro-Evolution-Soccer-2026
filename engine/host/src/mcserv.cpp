@@ -45,6 +45,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <limits>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -53,6 +54,7 @@
 #include "ps2host/mc2.h"
 #include "ps2host/memory.h"
 #include "ps2host/run.h"
+#include "ps2host/settings.h"
 
 namespace ps2host {
 
@@ -60,21 +62,22 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr s32 kNoCard = -10, kNewFormatted = -1, kNoEntry = -4, kRefused = -5, kTooMany = -7;
+constexpr s32 kNoCard = -10, kNoEntry = -4, kRefused = -5, kTooMany = -7;
 constexpr u32 kCardKb = 8000;
 
 struct Open {
     fs::path path;
     u32 position = 0;
+    bool read = false;
     bool write = false;
 };
 
 struct Card {
     std::map<s32, Open> files;
     std::string current = "/";
-    bool seen = false;                      // a getinfo has reported the card once
     std::vector<fs::path> listing;          // getdir's matches, for "go on"
     std::size_t listed = 0;
+    bool seen = false;
 };
 
 Card& C() {
@@ -114,6 +117,8 @@ bool HostPath(const std::string& card_path, fs::path* out) {
         const std::string part = full.substr(at, end - at);
         at = end + 1;
         if (part.empty() || part == ".") continue;
+        // Guest names use '/', never Windows roots or path separators.
+        if (part.find_first_of("\\:") != std::string::npos) return false;
         if (part == "..") {
             if (parts.empty()) return false;
             parts.pop_back();
@@ -194,13 +199,21 @@ std::vector<u8> Server(u32 procedure, const std::vector<u8>& data) {
             const u32 port = At(data, 4), slot = At(data, 8), info = At(data, 0x1C);
             const bool present = Present(port, slot);
             if (present) fs::create_directories(fs::u8path(mc2::CardDirectory()), error);
+            if (present && !error && !fs::is_directory(fs::u8path(mc2::CardDirectory()), error))
+                return Result(kRefused);
+            if (error) return Result(kRefused);
             if (info) {
                 m.Write(info + 0, present ? 2 : 0, 4);                     // a PS2 card
                 m.Write(info + 4, present ? kCardKb - std::min(kCardKb, UsedKb()) : 0, 4);
                 m.Write(info + 0x90, present ? 1 : 0, 4);                  // formatted
             }
             if (!present) return Result(kNoCard);
-            const s32 result = card.seen ? 0 : kNewFormatted;
+            // A console reports a newly inserted, formatted card once (-1).
+            // A PC port can opt into treating its pre-mounted save directory
+            // as already connected, avoiding a legacy card-insertion screen.
+            // Keep the console behaviour as the engine default for other
+            // games; PES 5 enables the PC policy in pc_settings.ini.
+            const s32 result = (card.seen || SettingOn("mcserv.present_as_existing", false)) ? 0 : -1;
             card.seen = true;
             return Result(result);
         }
@@ -212,46 +225,70 @@ std::vector<u8> Server(u32 procedure, const std::vector<u8>& data) {
             if (!HostPath(name, &path)) return Result(kRefused);
             if (mode & 0x40) {                                  // a directory
                 if (fs::exists(path, error)) return Result(kNoEntry);    // it is there already
+                if (error) return Result(kRefused);
                 fs::create_directories(path, error);
+                if (error) return Result(kRefused);
                 Note("mc mkdir " + name, "MC: made the directory " + name);
-                return Result(error ? kRefused : 0);
+                return Result(0);
             }
+            const bool can_read = (mode & 1) != 0, can_write = (mode & 2) != 0;
+            if (!can_read && !can_write) return Result(kRefused);
+            if ((mode & 0x400) && !can_write) return Result(kRefused);
+            s32 fd = 0;
+            while (card.files.count(fd)) ++fd;
+            if (fd >= 32) return Result(kTooMany); // before any create or truncate
             const bool exists = fs::is_regular_file(path, error);
+            if (error && error != std::errc::no_such_file_or_directory) return Result(kRefused);
+            error.clear();
             if (!exists && !(mode & 0x200)) return Result(kNoEntry);
             if (!exists || (mode & 0x400)) {
                 fs::create_directories(path.parent_path(), error);
-                std::ofstream(path, std::ios::binary | std::ios::trunc);
+                if (error) return Result(kRefused);
+                std::ofstream created(path, std::ios::binary | std::ios::trunc);
+                if (!created) return Result(kRefused);
+                created.close();
+                if (!created) return Result(kRefused);
             }
-            s32 fd = 0;
-            while (card.files.count(fd)) ++fd;
-            if (fd >= 32) return Result(kTooMany);
-            card.files[fd] = {path, 0, (mode & 2) != 0};
+            if (can_write) {
+                std::fstream check(path, std::ios::binary | std::ios::in | std::ios::out);
+                if (!check) return Result(kRefused);
+            } else {
+                std::ifstream check(path, std::ios::binary);
+                if (!check) return Result(kRefused);
+            }
+            card.files[fd] = {path, 0, can_read, can_write};
             Note("mc open " + name, "MC: opened " + name);
             return Result(fd);
         }
         case 0x03:
-            card.files.erase(s32(At(data, 0)));
-            return Result(0);
+            return Result(card.files.erase(s32(At(data, 0))) ? 0 : kNoEntry);
         case 0x04: {
             auto f = card.files.find(s32(At(data, 0)));
             if (f == card.files.end()) return Result(kNoEntry);
             const s32 offset = s32(At(data, 0x10));
             const u32 origin = At(data, 0x14);
-            const s64 size = s64(fs::file_size(f->second.path, error));
+            if (origin > 2) return Result(kRefused);
+            const auto file_size = fs::file_size(f->second.path, error);
+            if (error || file_size > u64(std::numeric_limits<s32>::max())) return Result(kRefused);
+            const s64 size = s64(file_size);
             s64 to = origin == 0 ? offset : origin == 1 ? s64(f->second.position) + offset : size + offset;
-            if (to < 0) to = 0;
+            if (to < 0 || to > std::numeric_limits<s32>::max()) return Result(kRefused);
             f->second.position = u32(to);
             return Result(s32(to));
         }
         case 0x05: {
             auto f = card.files.find(s32(At(data, 0)));
             if (f == card.files.end()) return Result(kNoEntry);
+            if (!f->second.read) return Result(kRefused);
             const u32 size = At(data, 0xC), buffer = At(data, 0x18), ends = At(data, 0x1C);
             std::ifstream in(f->second.path, std::ios::binary);
+            if (!in) return Result(kRefused);
             in.seekg(f->second.position);
+            if (!in) return Result(kRefused);
             std::vector<char> bytes(size);
             in.read(bytes.data(), size);
             const u32 got = u32(in.gcount());
+            if (in.bad() || (in.fail() && !in.eof())) return Result(kRefused);
             for (u32 i = 0; i < got; ++i) m.Write(buffer + i, u8(bytes[i]), 1);
             if (ends)
                 for (u32 k = 0; k < 16; ++k) m.Write(ends + k, 0, 1);
@@ -261,19 +298,30 @@ std::vector<u8> Server(u32 procedure, const std::vector<u8>& data) {
         case 0x06: {
             auto f = card.files.find(s32(At(data, 0)));
             if (f == card.files.end()) return Result(kNoEntry);
+            if (!f->second.write) return Result(kRefused);
             const u32 head = At(data, 0x14), size = At(data, 0xC), from = At(data, 0x18);
+            if (head > data.size() - std::min<std::size_t>(data.size(), 0x20)) return Result(kRefused);
             std::vector<char> bytes;
             for (u32 i = 0; i < head && 0x20 + i < data.size(); ++i) bytes.push_back(char(data[0x20 + i]));
             for (u32 i = 0; i < size; ++i) bytes.push_back(char(m.Read(from + i, 1)));
             std::fstream out(f->second.path, std::ios::binary | std::ios::in | std::ios::out);
+            if (!out) return Result(kRefused);
             out.seekp(f->second.position);
+            if (!out) return Result(kRefused);
             out.write(bytes.data(), std::streamsize(bytes.size()));
+            out.flush();
+            if (!out) return Result(kRefused);
+            out.close();
+            if (!out) return Result(kRefused);
             f->second.position += u32(bytes.size());
             Note("mc write " + f->second.path.filename().string(),
                  "MC: wrote " + f->second.path.filename().u8string());
             return Result(s32(bytes.size()));
         }
-        case 0x0A: case 0x0E: case 0x10: case 0x14:
+        case 0x0A:
+            // Writes are flushed and closed before their RPC completes.
+            return Result(card.files.count(s32(At(data, 0))) ? 0 : kNoEntry);
+        case 0x0E: case 0x10: case 0x14:
             return Result(0);
         case 0x15:
             return Result(1);

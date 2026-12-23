@@ -35,6 +35,18 @@ struct GuestExit {
 /* Run a guest function: an override if there is one, else the translated code. */
 void Dispatch(lifted::Context& c, u32 address);
 
+/* A translated call may arrive at a shared epilogue that restores a return
+   address and a stack frame belonging to an older caller.  C++ cannot return
+   through the intervening translated functions in that case: this exception
+   drops those native frames until the Call/TailCall bridge for that guest
+   return address resumes execution. */
+struct GuestControlTransfer {};
+
+/* Complete a Call or TailCall bridge.  It returns only when the guest reached
+   that bridge's continuation with its frame popped; otherwise it propagates a
+   GuestControlTransfer to the bridge that owns the restored return address. */
+void CompleteGuestCall(lifted::Context& c, u32 return_address, u32 entry_sp);
+
 /* A fresh EE register context. VU0's vf0 reads (0, 0, 0, 1) in hardware: macro
    code multiplies by vf0w for a 1.0 (Burnout 3's menu fades do), so it starts
    so, and nothing writes it (lifted::Cop2 drops writes to vf0). */
@@ -142,6 +154,8 @@ void InstallDbc();
 void InstallIopHeap();
 /* libmc's memory card server (mcserv.cpp) over --memcard's directory. */
 void InstallMcserv();
+void InstallMtap();
+void InstallCri();
 /* Signal an EE semaphore from the host (the IOP finishing a request); the
    running thread is not preempted. */
 void SignalSemaphore(u32 id);
@@ -425,7 +439,8 @@ void SetWindowStatus(const std::string& status);
 /* A panel of text over the picture (a game's tool, its menu): the lines,
    the first a heading, one starting with '>' picked out; none when empty. */
 void SetWindowOverlay(const std::vector<std::string>& lines);
-/* The PC settings panel (pc_menu.cpp): F1, or L3 + R3 on a controller, over
+/* The PC settings panel (pc_menu.cpp): Escape (F9 stays as a compatibility
+   shortcut), or L3 + R3 on a controller, over
    any game - resolution, aspect, fullscreen, v-sync, frame pacing, the
    texture pack. UpdatePcMenu reads its keys (PumpWindow calls it); while it
    is open the game gets no input (PcMenuOpen). */
@@ -691,6 +706,9 @@ void SetGpuScaleRule(u32 fbp_begin, u32 fbp_end, u32 max_fbw);
 void AdvanceClock(u64 ns);
 /* Run the INTC handlers for `cause`, if it is enabled (threads.cpp). */
 void RaiseIntc(u32 cause);
+/* Complete the kernel's standard VBlank notification: SetVSyncFlag registers
+   the two guest pointers it updates as VBlank begins (kernel.cpp). */
+void VSyncOccurred();
 /* INTC_STAT: the causes raised (a frame's vertical blanks, RaiseIntc's), and
    clearing those written as 1 (threads.cpp). */
 u32 IntcStat();

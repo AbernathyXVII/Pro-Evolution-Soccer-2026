@@ -1035,6 +1035,20 @@ def _op_pcpyh(m: Machine, ins) -> None:
     _q_set(m, ins.rd, out)
 
 
+def _op_prot3w(m: Machine, ins) -> None:
+    """Rotate word lanes 0..2 left, retaining the high word of ``rt``.
+
+    ``prot3w`` is a single-source 128-bit operation.  Reading the whole
+    quadword before writing is important here too: production code uses the
+    same register for ``rt`` and ``rd``.
+    """
+    source = _q_get(m, ins.rt)
+    out = ((source >> 32) & 0xFFFFFFFF) | ((source >> 32) & 0xFFFFFFFF00000000)
+    out |= (source & 0xFFFFFFFF) << 64
+    out |= source & (0xFFFFFFFF << 96)
+    _q_set(m, ins.rd, out)
+
+
 def _q_lanes(width: int, fn):
     """Apply `fn(a, b)` to each `width`-bit lane of rs and rt, as unsigned values."""
     mask = (1 << width) - 1
@@ -1261,6 +1275,7 @@ _HANDLERS = {
     "pcpyld": _op_pcpyld,
     "pcpyud": _op_pcpyud,
     "pcpyh": _op_pcpyh,
+    "prot3w": _op_prot3w,
     "pmaxw": _q_lanes(32, lambda a, b: a if _s32(a) >= _s32(b) else b),
     "pminw": _q_lanes(32, lambda a, b: a if _s32(a) <= _s32(b) else b),
     "psubw": _q_lanes(32, lambda a, b: a - b),

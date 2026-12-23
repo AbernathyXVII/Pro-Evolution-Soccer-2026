@@ -176,10 +176,14 @@ void Command(const std::vector<u8>& packet, const std::vector<u8>& data) {
                 const std::vector<u32>& calls = CurrentCalls();
                 for (std::size_t i = calls.size() > 4 ? calls.size() - 4 : 0; i < calls.size(); ++i)
                     callers += " " + Hex(calls[i]);
+                std::string words;
+                for (std::size_t at = 0; at + 4 <= data.size() && at < 32; at += 4)
+                    words += " " + Hex(Word(data, at));
                 Note("call " + Hex(sid) + " " + std::to_string(procedure),
                      "SIF: call to IOP server " + Hex(sid) + ", procedure " +
                      std::to_string(procedure) + ", " + std::to_string(data.size()) +
-                     " bytes sent (no host implementation: answered with zeros); from" + callers);
+                     " bytes sent (no host implementation: answered with zeros); data" + words +
+                     "; from" + callers);
             }
             Memory& m = GuestMemory();
             if (receive && receive_size) {
@@ -224,13 +228,16 @@ void SifDma(u32 transfers, u32 count) {
         const u32 size = u32(m.Read(t + 8, 4));
         std::vector<u8> bytes = ReadGuest(src, size);
         const u32 command = Word(bytes, 8);
-        // A command packet's header gives its own size; user commands (below
-        // 0x80000000) are a module's, system ones the SIF library's. A user
-        // command no module handles is not one: data that only looks like a
-        // header (its first byte the transfer's size, its third word small) -
-        // Mister Mosquito's music stream control, 16 bytes - goes to memory.
-        const bool user = command < 0x100u && iop::HasCommandHandler(command);
-        if (size >= 16 && (command & 0x80000000u || user) && (Word(bytes, 0) & 0xFF) == size) {
+        // The low byte of a command header is its packet length (the upper
+        // bits carry SIF flags).  Do not take every high-bit third word for a
+        // command: audio-stream payloads can contain an IOP address there and
+        // otherwise disappear instead of reaching IOP memory.  A packet is a
+        // command only for the SIF system ids we implement, or for an id a
+        // running IOP module explicitly registered.
+        const bool system = command == kChangeSaddr || command == kSetSreg || command == kReset ||
+                            command == kRpcEnd || command == kRpcBind || command == kRpcCall;
+        const bool module = iop::HasCommandHandler(command);
+        if (size >= 16 && (system || module) && (Word(bytes, 0) & 0xFF) == size) {
             Command(bytes, data);
             data.clear();
         } else {

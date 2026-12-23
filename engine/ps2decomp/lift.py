@@ -263,6 +263,14 @@ def statement(ins) -> str:
         return ("{ u64 lo = (%s & 0xFFFF) * 0x0001000100010001ull, "
                 "hi = (c.rh[%d] & 0xFFFF) * 0x0001000100010001ull; "
                 "c.r[%d] = lo; c.rh[%d] = hi; }" % (b, rt, rd, rd))
+    if m == "prot3w":
+        if rd == 0:
+            return ""
+        # The low three 32-bit lanes move A0,A1,A2 -> A1,A2,A0; A3 remains.
+        # Capture both halves before assigning because rt and rd may alias.
+        return ("{ u64 lo = %s, hi = c.rh[%d]; c.r[%d] = (lo >> 32) | (hi << 32); "
+                "c.rh[%d] = (lo & 0xFFFFFFFFull) | (hi & 0xFFFFFFFF00000000ull); }" %
+                (b, rt, rd, rd))
 
     if m == "pmulth":
         # All eight signed halfword products update the two HI/LO pipelines;

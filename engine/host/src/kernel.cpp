@@ -25,6 +25,12 @@ struct Kernel {
     u32 heap_end = 0;
     u32 stack_base = 0;
     u64 gs_imr = 0;
+    // SetVSyncFlag's two pointers, used by the default VBlank handler.  The
+    // game commonly installs a short-lived stack flag immediately before it
+    // waits for the next field, so preserve the exact pointers rather than
+    // caching their contents here.
+    u32 vsync_flag = 0;
+    u32 vsync_csr = 0;
     std::map<u32, u32> sif_registers;
     // The console's settings, as Get/SetOsdConfigParam pass them: bit 0 S/PDIF,
     // 1-2 screen (0 4:3), 3 video output, 4 non-Japanese language, 5-12 PS1
@@ -78,7 +84,7 @@ const Service kServices[] = {
     {0x37, "SuspendThread"}, {0x39, "ResumeThread"}, {0x3C, "SetupThread"},
     {0x3D, "SetupHeap"}, {0x3E, "EndOfHeap"}, {0x40, "CreateSema"},
     {0x41, "DeleteSema"}, {0x42, "SignalSema"}, {0x43, "iSignalSema"},
-    {0x44, "WaitSema"}, {0x45, "PollSema"}, {0x47, "ReferSemaStatus"},
+    {0x44, "WaitSema"}, {0x45, "PollSema"}, {0x47, "ReferSemaStatus"}, {0x48, "iReferSemaStatus"},
     {0x4A, "SetOsdConfigParam"}, {0x4B, "GetOsdConfigParam"}, {0x5A, "kCopy"},
     {0x64, "FlushCache"},
     {0x70, "GsGetIMR"}, {0x71, "GsPutIMR"}, {0x73, "SetVSyncFlag"},
@@ -95,6 +101,18 @@ const char* SyscallName(s32 service) {
     for (const Service& s : kServices)
         if (s.number == number) return s.name;
     return "?";
+}
+
+void VSyncOccurred() {
+    Kernel& k = K();
+    // This notification is one-shot.  libgraph registers stack-local storage
+    // immediately before waiting for a field; retaining it after the handler
+    // fired would write into a later caller's frame at the next VBlank.
+    const u32 flag = k.vsync_flag, csr = k.vsync_csr;
+    k.vsync_flag = k.vsync_csr = 0;
+    if (flag) GuestMemory().Write(flag, 1, 4);
+    if (csr)
+        GuestMemory().Write(csr, GuestMemory().Read(0x12001000u, 8), 8);
 }
 
 void KernelSyscall(lifted::Context& c) {
@@ -164,6 +182,11 @@ void KernelSyscall(lifted::Context& c) {
             return;
         case 0x71:                                   // GsPutIMR(imr)
             k.gs_imr = Arg(c, 0);
+            Return(c, 0);
+            return;
+        case 0x73:                                   // SetVSyncFlag(vsync_occurred*, csr_on_vsync*)
+            k.vsync_flag = Arg(c, 0);
+            k.vsync_csr = Arg(c, 1);
             Return(c, 0);
             return;
         case 0x74:                                   // SetSyscall(service, handler)
@@ -245,7 +268,10 @@ void KernelSyscall(lifted::Context& c) {
                     text += ch;
                 }
                 while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
-                std::fprintf(stderr, "[guest] %s\n", text.c_str());
+                // A guest can print inside a retry loop.  Keep the first
+                // occurrence (and its diagnostic value) without allowing it
+                // to grow a port report without bound.
+                Note("guest " + text, "[guest] " + text);
                 Return(c, 0);
                 return;
             }

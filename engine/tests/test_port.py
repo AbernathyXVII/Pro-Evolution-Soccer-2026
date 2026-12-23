@@ -3,6 +3,8 @@ import os
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest import mock
 
 sys.path[:0] = [os.path.join(os.path.dirname(__file__), "..", "tools"),
                 os.path.join(os.path.dirname(__file__), "..")]
@@ -28,6 +30,69 @@ class TestDispatch(unittest.TestCase):
                                 '{0x00100010u, F_00100010, nullptr, 0u},'])
         self.assertIn("kGuestFunctionCount = 3;", text)
         self.assertIn("void F_00100008(lifted::Context& c);", text)
+
+
+class TestRuntimeCopies(unittest.TestCase):
+    def test_relocated_tail_keeps_the_complete_runtime_function(self):
+        """A loader may adjust a copied routine after its matching entry prefix."""
+        import struct
+
+        run, source = 0x40, 0x100
+        words = [0x27BDFFF0, 0xFFBF0008, 0x0000102D, 0, 0, 0, 0, 0,
+                 0x24020009, 0xDFBF0008, 0x03E00008, 0x27BD0010]
+        source_words = list(words)
+        source_words[8] = 0x24020007          # relocated at the run address
+        ram = bytearray(0x200)
+        struct.pack_into("<%dI" % len(words), ram, run, *words)
+        struct.pack_into("<%dI" % len(source_words), ram, source, *source_words)
+        # Keep the matching range exactly to the first eight (32) bytes.
+        ram[run - 1], ram[source - 1] = 0xA1, 0xB2
+        ram[run + 4 * len(words)], ram[source + 4 * len(words)] = 0xC3, 0xD4
+
+        self.assertEqual(port.runtime_copy_sections(bytes(ram), [(run, source)]),
+                         [(bytes(ram[run:run + 4 * len(words)]), run)])
+
+    def test_direct_runtime_routine_is_retained_outside_the_executable(self):
+        """A directly loaded overlay needs a durable source for the next run."""
+        import struct
+
+        run = 0x80
+        words = [0x27BDFFF0, 0xFFBF0008, 0x24020009, 0xDFBF0008, 0x03E00008, 0x27BD0010]
+        ram = bytearray(0x200)
+        struct.pack_into("<%dI" % len(words), ram, run, *words)
+
+        self.assertEqual(port.runtime_direct_sections(bytes(ram), [(run, run)], [(0, 0x40)]),
+                         [(bytes(ram[run:run + 4 * len(words)]), run)])
+        self.assertEqual(port.runtime_direct_sections(bytes(ram), [(run, run)], [(run, run + 0x40)]), [])
+
+
+class TestRunSettings(unittest.TestCase):
+    def test_game_setting_is_forwarded_before_an_explicit_override(self):
+        """A discovery run must retain a port's Windows-launch compatibility policy."""
+        root = tempfile.mkdtemp()
+        extracted = os.path.join(root, "extracted")
+        os.makedirs(extracted)
+        os.makedirs(os.path.join(root, "build", "port"))
+        with open(os.path.join(extracted, "GAME.ELF"), "wb") as handle:
+            handle.write(b"ELF")
+
+        class Game:
+            iso = ""
+            extracted = "extracted"
+            build = "build"
+            executable = "GAME.ELF"
+            run_settings = {"mcserv.present_as_existing": "on"}
+
+            def path(self, relative):
+                return os.path.join(root, relative)
+
+        executable = os.path.join(root, "game.exe")
+        with mock.patch("port.subprocess.run", return_value=SimpleNamespace(returncode=0)) as run:
+            self.assertEqual(port.run(Game(), executable, ["--setting", "mcserv.present_as_existing=off"]), 0)
+        command = run.call_args.args[0]
+        setting = [i for i, value in enumerate(command) if value == "--setting"]
+        self.assertEqual([command[i + 1] for i in setting],
+                         ["mcserv.present_as_existing=on", "mcserv.present_as_existing=off"])
 
 
 if __name__ == "__main__":

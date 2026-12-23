@@ -25,6 +25,14 @@ std::string Bare(std::string name) {
     return Upper(name);
 }
 
+// A game can spell the leading separator once or twice.  Fallback rules match
+// paths as the ISO lookup does: case-insensitively and without that prefix.
+std::string PathKey(std::string path) {
+    for (char& ch : path) if (ch == '/') ch = '\\';
+    while (!path.empty() && path.front() == '\\') path.erase(0, 1);
+    return Upper(path);
+}
+
 }  // namespace
 
 Disc::~Disc() {
@@ -87,6 +95,7 @@ bool Disc::Open(const std::string& path) {
     size_ = u64(_ftelli64(file_));
     DetectFormat();
     files_.clear();
+    fallbacks_.clear();
     patched_.clear();
     opening_ = true;                    // (AddFile then only keeps the file)
     if (g_on_open) g_on_open();
@@ -100,6 +109,7 @@ void Disc::Use(std::vector<u8> image) {
     size_ = memory_.size();
     DetectFormat();
     files_.clear();
+    fallbacks_.clear();
     patched_.clear();
 }
 
@@ -193,12 +203,13 @@ bool Disc::ReadPattern(u32 lsn, u32 count, u32 pattern, u8* out) {
 }
 
 bool Disc::Find(const std::string& path, File* out) {
+    auto find = [&](const std::string& candidate) {
     // The primary volume descriptor, sector 16, holds the root directory's record.
     std::vector<u8> sector(kSectorSize);
     if (!Read(16, 1, sector.data()) || sector[0] != 1 || std::memcmp(&sector[1], "CD001", 5) != 0)
         return false;
     File directory{Le32(&sector[156 + 2]), Le32(&sector[156 + 10])};
-    std::string rest = path;
+    std::string rest = candidate;
     for (char& ch : rest) if (ch == '/') ch = '\\';
     while (!rest.empty()) {
         while (!rest.empty() && rest[0] == '\\') rest.erase(0, 1);
@@ -232,6 +243,12 @@ bool Disc::Find(const std::string& path, File* out) {
     }
     *out = directory;
     return true;
+    };
+    if (find(path)) return true;
+    const std::string key = PathKey(path);
+    for (const auto& fallback : fallbacks_)
+        if (PathKey(fallback.first) == key && find(fallback.second)) return true;
+    return false;
 }
 
 bool Disc::ReadFile(const std::string& path, std::vector<u8>* out) {
@@ -241,6 +258,10 @@ bool Disc::ReadFile(const std::string& path, std::vector<u8>* out) {
     if (!Read(file.lsn, u32(out->size() / kSectorSize), out->data())) return false;
     out->resize(file.size);
     return true;
+}
+
+void Disc::AddFallback(const std::string& path, const std::string& fallback) {
+    fallbacks_.push_back({path, fallback});
 }
 
 std::string Disc::BootPath() {

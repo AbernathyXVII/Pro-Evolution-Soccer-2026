@@ -122,6 +122,41 @@ std::vector<u8> SCommand(u32 procedure, const std::vector<u8>& /*data*/) {
 // ready at once.
 std::vector<u8> CdInit(u32 /*procedure*/, const std::vector<u8>& /*data*/) { return Word(1); }
 
+// PES 5's dynamically loaded client binds IOP service 0x770.  Its module is
+// the unnamed final member of MODULE.AFS: it is byte-for-byte AUDIO.IRX except
+// for the archive's 32-byte loader prefix and its trailing padding.  The
+// client-side contract is observable: its wrapper adds the SIF RPC prefix, so
+// it sends 0x22200037 for the request carrying 0x22000037, then
+// 0x22200027, which must answer 7.  It repeats this pair forever otherwise.
+// The later 0x2220001B ready poll is reached after the language/start-game
+// transition.  Its request has no arguments and the client retries it when it
+// sees zero, exactly like the initial pair.  It must therefore report the same
+// ready state; the data-bearing commands below it remain unimplemented until
+// their request and reply buffers are decoded.
+std::vector<u8> PesIop770(u32 procedure, const std::vector<u8>& data) {
+    if (std::getenv("PS2HOST_PES770_LOG")) {
+        std::fprintf(stderr, "[sif] PES 0x770 procedure 0x%08X, %u bytes:", unsigned(procedure),
+                     unsigned(data.size()));
+        for (std::size_t at = 0; at + 4 <= data.size() && at < 32; at += 4)
+            std::fprintf(stderr, " %08X", unsigned(At(data, at)));
+        std::fprintf(stderr, "\n");
+    }
+    switch (procedure) {
+        case 0x22200037u:
+            Note("pes iop 770 start", "IOP service 0x770: initial handshake accepted");
+            return Word(7);
+        case 0x22200027u:
+            return Word(7);
+        case 0x2220001Bu:
+            return Word(7);
+        default:
+            Note("pes iop 770 " + std::to_string(procedure),
+                 "IOP service 0x770: procedure " + std::to_string(procedure) +
+                 " is not implemented yet (answered with zeros)");
+            return {};
+    }
+}
+
 // N-commands (server 0x80000595): the procedure is the command. Reads finish at
 // once - the sectors are in EE memory when the call's end arrives.
 //   1  sceCdRead: { u32 lsn, sectors, EE buffer, mode (trycount, spindlctrl,
@@ -206,12 +241,15 @@ void InstallIopServers() {
     InstallDbc();
     InstallIopHeap();
     InstallMcserv();
+    InstallMtap();
+    InstallCri();
     RegisterRpcServer(0x8000059Cu, DiskReady);
     RegisterRpcServer(0x8000059Au, DiskReady);      // the same, as SDK 2.3's libcdvd binds it
     RegisterRpcServer(0x80000592u, CdInit);
     RegisterRpcServer(0x80000595u, NCommand);
     RegisterRpcServer(0x80000597u, SearchFile);
     RegisterRpcServer(0x80000593u, SCommand);
+    RegisterRpcServer(0x00000770u, PesIop770);
 }
 
 }  // namespace ps2host

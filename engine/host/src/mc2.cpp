@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <filesystem>
@@ -192,7 +193,21 @@ u32 Resolve(lifted::Context& c, std::vector<std::string>* parts) {
 }  // namespace
 
 const std::string& CardDirectory() { return Directory(); }
-void SetCardDirectory(const std::string& directory) { Directory() = directory; }
+void SetCardDirectory(const std::string& directory) {
+    Directory() = directory;
+    if (directory.empty()) return;
+    // Make the PC save root before the game checks its first card slot.  The
+    // IOP server also creates it defensively, but doing so here makes a
+    // failed Windows path visible instead of reporting a card that cannot
+    // later hold the game's files.
+    std::error_code error;
+    const bool made = std::filesystem::create_directories(std::filesystem::u8path(directory), error);
+    if (error)
+        std::fprintf(stderr, "[mc] cannot create PC save directory %s: %s\n", directory.c_str(),
+                     error.message().c_str());
+    else
+        std::fprintf(stderr, "[mc] PC save directory %s%s\n", directory.c_str(), made ? " (created)" : "");
+}
 
 void GetInfo(lifted::Context& c) {
     const u32 info = u32(c.r[5]);

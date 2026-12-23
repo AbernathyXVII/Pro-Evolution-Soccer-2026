@@ -245,6 +245,43 @@ void WalkStack(CONTEXT ctx, std::uint64_t* frames) {
     }
 }
 
+std::string NativeStack(int max_frames) {
+    if (max_frames <= 0) return "";
+    max_frames = std::min(max_frames, kFrames);
+    std::uint64_t frames[kFrames] = {};
+    CONTEXT context{};
+    RtlCaptureContext(&context);
+    WalkStack(context, frames);
+
+    HANDLE process = GetCurrentProcess();
+    SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS | SYMOPT_LOAD_LINES);
+    char exe_dir[MAX_PATH] = "";
+    GetModuleFileNameA(nullptr, exe_dir, MAX_PATH);
+    if (char* slash = std::strrchr(exe_dir, '\\')) *slash = 0;
+    if (!SymInitialize(process, exe_dir, TRUE)) return "native stack: no symbols\n";
+
+    std::string out = "native stack (innermost first):\n";
+    for (int i = 0; i < max_frames && frames[i]; ++i) {
+        alignas(SYMBOL_INFO) char buffer[sizeof(SYMBOL_INFO) + 256];
+        SYMBOL_INFO* symbol = reinterpret_cast<SYMBOL_INFO*>(buffer);
+        symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+        symbol->MaxNameLen = 255;
+        DWORD64 displacement = 0;
+        IMAGEHLP_LINE64 line{};
+        line.SizeOfStruct = sizeof line;
+        DWORD line_displacement = 0;
+        const bool named = SymFromAddr(process, frames[i], &displacement, symbol);
+        const bool lined = SymGetLineFromAddr64(process, frames[i], &line_displacement, &line);
+        char text[512];
+        std::snprintf(text, sizeof text, "  %s%s%s%s:%lu\n", named ? symbol->Name : "?",
+                      lined ? "  " : "", lined ? line.FileName : "", lined ? ":" : "",
+                      lined ? line.LineNumber : 0ul);
+        out += text;
+    }
+    SymCleanup(process);
+    return out;
+}
+
 void StartSampler() {
     Sampler& s = TheSampler();
     HANDLE target = nullptr;
@@ -623,6 +660,7 @@ void InstallCrashReport() { SetUnhandledExceptionFilter(CrashFilter); }
 void InstallCrashReport() {}
 void StartSampler() {}
 std::string SampleReport(int) { return ""; }
+std::string NativeStack(int) { return ""; }
 
 #endif
 

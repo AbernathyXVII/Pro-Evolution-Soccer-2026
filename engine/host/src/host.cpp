@@ -325,6 +325,11 @@ namespace {
 // position-independent (their branches are relative and their calls absolute, so
 // they reach the same targets), so the translation behaves the same there.
 const FunctionEntry* FindCopy(u32 address) {
+    // The first page is data/exception-vector space, never a dynamically copied
+    // callable routine.  In particular an all-zero page must not compare equal
+    // to the leading bytes of an uninitialised copied-code region: that would
+    // turn a bad control transfer (for example to 0xFE) into a misleading call.
+    if (address < 0x100u || (address & 3u)) return nullptr;
     static std::unordered_map<u32, const FunctionEntry*> copies;
     auto known = copies.find(address);
     if (known != copies.end()) return known->second;
@@ -349,8 +354,12 @@ const FunctionEntry* FindCopy(u32 address) {
 // Where in the loaded executable the code at `address` came from, or 0: the
 // executable is searched for the bytes there. Code kept as data and copied out at
 // run time (a kernel extension, an overlay) has no translation yet; finding its
-// source lets engine/tools/port.py translate it for the next build.
+// source lets engine/tools/port.py translate it from the RAM snapshot made at the
+// end of this run for the next build.
 u32 FindSource(u32 address) {
+    // Keep an invalid low address diagnostic instead of asking port.py to
+    // translate bytes from the null page as if they were executable code.
+    if (address < 0x100u || (address & 3u)) return 0;
     // Code in the executable itself that no function starts at - a tail call's
     // target the analysis missed - is its own source.
     if (address >= g_image_start && address < g_image_end) return address;
@@ -367,7 +376,26 @@ u32 FindSource(u32 address) {
         const u32 source = g_image_start + u32(at - image);
         if (source != address && std::memcmp(at, here, kPattern) == 0) return source;
     }
-    return 0;
+
+    // An AFS can be read into RDRAM and copied to the address where the game
+    // executes its overlay.  Unlike an ELF image, both the source and the copy
+    // are then in RDRAM.  Return the physical source address: port.py obtains
+    // its bytes from --dump-ram and still emits the function at `address`.
+    // Only scan actual RDRAM execution addresses.  In particular this avoids a
+    // pointless 32 MB search when an IOP or hardware address is unresolved.
+    if (address >= kRdramSize) return 0;
+    const u8* rdram = memory.rdram();
+    for (const u8* at = rdram; at <= rdram + kRdramSize - kPattern; at += 4) {
+        if (at != here && std::memcmp(at, here, kPattern) == 0)
+            return u32(at - rdram);
+    }
+    // Some loaders relocate or synthesize a small routine after copying its
+    // containing module, so it no longer has a 32-byte twin in RAM.  This is
+    // still an actual RDRAM address reached through Dispatch: record it as
+    // its own source and let port.py lift its live bytes from --dump-ram.
+    // Do not apply this outside RDRAM, where an unknown hardware or IOP
+    // address must remain an error rather than becoming a made-up routine.
+    return address;
 }
 
 }  // namespace
@@ -444,6 +472,22 @@ void Note(const std::string& key, const std::string& text) {
     }
 }
 
+void CompleteGuestCall(lifted::Context& c, u32 return_address, u32 entry_sp) {
+    // This is the native equivalent of emu.py's run_to_return condition.  A
+    // routine reached through a normal jal comes back to the instruction after
+    // it with its own stack frame gone.  A shared epilogue is allowed to pop a
+    // caller's frame too; its restored $ra then belongs to an older Call
+    // bridge, so the native frames in between must not resume.
+    if (u32(c.r[31]) == return_address && u32(c.r[29]) >= entry_sp) return;
+    if (std::getenv("PS2HOST_TRANSFER_LOG") && u32(c.r[31]) == 0 && return_address != 0) {
+        std::fprintf(stderr, "[transfer] ra=0 expected=%08X sp=%08X expected_sp=%08X stack",
+                     unsigned(return_address), unsigned(c.r[29]), unsigned(entry_sp));
+        for (u32 address : CurrentCalls()) std::fprintf(stderr, " %08X", unsigned(address));
+        std::fputc('\n', stderr);
+    }
+    throw GuestControlTransfer{};
+}
+
 void Dispatch(lifted::Context& c, u32 address) {
     CachedCall& line = g_call_cache[(address >> 2) & (kCallCache - 1)];
     if (line.address == address && line.function && !g_watching) {
@@ -452,6 +496,8 @@ void Dispatch(lifted::Context& c, u32 address) {
         Frame frame(address);
         try {
             line.function(c);
+        } catch (const GuestControlTransfer&) {
+            throw;
         } catch (...) {
             if (RunStats().stopped_in.empty()) {
                 RunStats().stopped_in = CurrentCalls();
@@ -492,6 +538,8 @@ void Dispatch(lifted::Context& c, u32 address) {
     Frame frame(address);
     try {
         entry->function(c);
+    } catch (const GuestControlTransfer&) {
+        throw;
     } catch (...) {
         // The innermost frame keeps the stack as it was where the run stopped;
         // unwinding empties it on the way out.
@@ -525,6 +573,9 @@ u32 LoadElf(const std::string& path, std::vector<u8> data) {
         const u32 filesz = u32at(ph + 16), memsz = u32at(ph + 20);
         if (!memsz) continue;
         u8* target = memory.Translate(vaddr, memsz);
+        // A program may reserve a virtual BSS region beyond the fixed PS2
+        // hardware windows. It has no bytes in the ELF, so map it zeroed here.
+        if (!target && !filesz) target = memory.MapZeroed(vaddr, memsz);
         if (!target || std::size_t(offset) + filesz > data.size())
             throw Unimplemented{"a segment of " + path + " lies outside guest memory"};
         std::memcpy(target, data.data() + offset, filesz);
@@ -1001,12 +1052,26 @@ int Main(int argc, char** argv) {
 // The hooks lifted code calls through.
 namespace lifted {
 
-void Call(Context& c, u32 target) { ps2host::Dispatch(c, target); }
+void Call(Context& c, u32 target) {
+    const u32 return_address = u32(c.r[31]);
+    const u32 entry_sp = u32(c.r[29]);
+    try {
+        ps2host::Dispatch(c, target);
+    } catch (const ps2host::GuestControlTransfer&) {
+        // The context still holds the restored $ra/$sp.  This bridge may be
+        // the caller it names, or it may itself have been unwound too.
+    }
+    ps2host::CompleteGuestCall(c, return_address, entry_sp);
+}
 
-void TailCall(Context& c, u32 target, u32 /*return_address*/, u32 /*entry_sp*/) {
-    // The guest jumps and never comes back here; natively, the callee runs and
-    // the translated function returns straight after (it emits `return;`).
-    ps2host::Dispatch(c, target);
+void TailCall(Context& c, u32 target, u32 return_address, u32 entry_sp) {
+    try {
+        ps2host::Dispatch(c, target);
+    } catch (const ps2host::GuestControlTransfer&) {
+        // CompleteGuestCall either accepts the tail return or carries it on to
+        // the bridge that owns the guest continuation.
+    }
+    ps2host::CompleteGuestCall(c, return_address, entry_sp);
 }
 
 void Syscall(Context& c) { ps2host::KernelSyscall(c); }

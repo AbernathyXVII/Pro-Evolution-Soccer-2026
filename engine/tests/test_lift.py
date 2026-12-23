@@ -166,6 +166,7 @@ def programs():
         r_type(0x29, A2, T0, T2, 0x13, op=0x1C),                    # pnor $t2, $a2, $t0
         r_type(0x29, T0, T1, T3, 0x0E, op=0x1C),                    # pcpyud $t3, $t0, $t1
         r_type(0x08, A0, A1, T4, 0x09, op=0x1C),                    # psubb $t4, $a0, $a1
+        r_type(0x09, ZERO, T0, T6, 0x1F, op=0x1C),                  # prot3w $t6, $zero, $t0
         JR_RA, r_type(0x29, 0, T0, T5, 0x1B, op=0x1C),              # pcpyh $t5, $t0
     ])
     add("unaligned", [

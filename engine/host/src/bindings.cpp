@@ -134,8 +134,11 @@ void Save(Device device, const std::string& context, const Table& b) {
 }
 
 void Bind(Table& b, int input, int physical) {
-    for (int i = 0; i < kInputs; ++i)
-        if (i != input && b.physical[i] == physical) b.physical[i] = b.physical[input];
+    // Controller -1 means NONE, which more than one input may use.  Real
+    // physical buttons remain one-to-one and are swapped with their old use.
+    if (physical >= 0)
+        for (int i = 0; i < kInputs; ++i)
+            if (i != input && b.physical[i] == physical) b.physical[i] = b.physical[input];
     b.physical[input] = physical;
 }
 

@@ -28,6 +28,11 @@ private:
 /* "GS drawing 61.2%, ..." of the run's wall time so far. */
 std::string ProfileSummary();
 
+/* A short resolved native stack of the calling thread.  This is deliberately
+   cold-path diagnostics: memory faults otherwise lose the generated C++ line
+   which issued the guest access. */
+std::string NativeStack(int max_frames = 12);
+
 /* --sample: a sampling profiler on the calling thread (the EE's, which runs
    the translated code, the host's devices and the GPU bridge): a thousand
    times a second, the function it is in and seven callers. At the
