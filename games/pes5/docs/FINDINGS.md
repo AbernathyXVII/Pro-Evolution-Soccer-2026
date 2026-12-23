@@ -23,3 +23,17 @@ many entries "/" has free. Until 2026-12-23 the host refused it (-5), and the
 game showed "Space Req'd" with Retry and Cancel. Answered, the game creates
 `BESLES-53544PES5OPT/` with `icon.sys` and a 1,250,304-byte option file, then
 shows the Konami and JFA logos.
+
+The option file it writes is all zeros. The buffer it sends (EE 0x00612040)
+is never filled, before or after the save. `icon.sys` names an icon file,
+`icon_view`, that is never written. Whether a first save should look like that
+is not known yet. Started again with that card, the game finds the folder and
+takes a path not yet translated (0x00217BC0).
+
+## Intro movie
+
+After the Konami, JFA and adidas screens the game looks up `PES5PAL.PSS`. It
+reads the movie with the CD streaming calls (sceCdSt*, cdvdfsv's N-command 9).
+The host does not implement them and answers with zeros, so the game waits
+forever in the loop at 0x00136AE0. The host already has the IPU that would
+decode the movie.
