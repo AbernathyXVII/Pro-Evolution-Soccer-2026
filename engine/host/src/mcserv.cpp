@@ -33,6 +33,9 @@
  *         size, attributes, name at +0x20), +0x14 a path with * and ?
  *   0x0E  setfileinfo (accepted)  0x0F  delete: +0x14 path
  *   0x10  format (the directory is always formatted)
+ *   0x12  getentspace: +0 port, +4 slot, +0x14 a directory; its free entries,
+ *         which mcman counts as the unused slots of the clusters the
+ *         directory already has, two entries a cluster ("." and ".." count)
  *   0x14  accepted              0x15  slots on a port: 1
  *
  * Errors: -4 no such entry, -5 refused, -7 too many open.
@@ -376,6 +379,19 @@ std::vector<u8> Server(u32 procedure, const std::vector<u8>& data) {
             if (!HostPath(PathAt(data, 0x14), &path) || !fs::exists(path, error)) return Result(kNoEntry);
             fs::remove(path, error);
             return Result(error ? kRefused : 0);
+        }
+        case 0x12: {
+            // A host directory never keeps deleted entries, so only an odd
+            // count leaves a slot (PES 5 asks for "/" before its first save).
+            if (!Present(At(data, 0), At(data, 4))) return Result(kNoCard);
+            fs::path path;
+            if (!HostPath(PathAt(data, 0x14), &path) || !fs::is_directory(path, error)) return Result(kNoEntry);
+            u32 entries = 2;                                    // "." and ".."
+            for (const auto& e : fs::directory_iterator(path, error)) {
+                (void)e;
+                ++entries;
+            }
+            return Result(error ? kRefused : s32(entries & 1));
         }
         default: {
             char text[96];

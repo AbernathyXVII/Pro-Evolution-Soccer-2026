@@ -15,3 +15,11 @@ another screen, and it deletes anything edited in `build/port/generated/`. The
 `src/lifted/manual_*.cpp`, which generate() leaves alone, and `config/names.csv`
 says where each came from. Like the rest of `src/`, those files hold the game's
 code and stay out of Git. A hand fix goes there, never into `generated/`.
+
+## Memory card
+
+Before its first save PES 5 asks mcserv's getentspace (procedure 0x12) how
+many entries "/" has free. Until 2026-12-23 the host refused it (-5), and the
+game showed "Space Req'd" with Retry and Cancel. Answered, the game creates
+`BESLES-53544PES5OPT/` with `icon.sys` and a 1,250,304-byte option file, then
+shows the Konami and JFA logos.

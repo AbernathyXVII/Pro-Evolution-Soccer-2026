@@ -1177,8 +1177,13 @@ void McservReportsActualIo() {
         auto data = req(); word(data, 8, mode); name(data, path); return call(2, data);
     };
     constexpr u32 buffer = 0x00100200;
+    auto space = req(); name(space, "/");
+    Check(call(0x12, space) == 0, "mcserv: a fresh root has no free entry slot");
     s32 fd = open("SAVE", 0x203);
     Check(fd >= 0, "mcserv: creates save");
+    Check(call(0x12, space) == 1, "mcserv: a third root entry leaves one slot in its cluster");
+    auto missing = req(); name(missing, "/NONE");
+    Check(call(0x12, missing) == -4, "mcserv: no entry space for a missing directory");
     auto write = req(); word(write, 0, u32(fd)); word(write, 0xC, 3); word(write, 0x18, buffer);
     generated::Write8(buffer, 'A'); generated::Write8(buffer + 1, 'B'); generated::Write8(buffer + 2, 'C');
     Check(call(6, write) == 3, "mcserv: writes save");
