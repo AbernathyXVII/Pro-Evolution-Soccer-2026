@@ -1,0 +1,64 @@
+Pro Evolution Soccer 5 - PC port, version {version}
+==================================================
+
+An unofficial, fan-made native Windows port of Pro Evolution Soccer 5 (PS2). The game's
+PS2 program was translated to C++ and compiled for the PC; it runs on your
+computer directly, not in an emulator.
+
+This download contains NO game content. You need your own copy of the
+game: an ISO disc image you made from your own disc (SLES_535.44).
+Nothing of the game - no textures, sounds, music, movies or data - is
+included, and none is downloaded: everything comes from your disc image.
+
+Not affiliated with, endorsed by or sponsored by the game's publisher or
+developer. Its trademarks belong to their owners.
+
+This is an ALPHA: expect bugs.
+
+
+What you need
+-------------
+
+* Windows 10 or 11, 64-bit
+* A processor with AVX2
+* A graphics card with a Vulkan 1.3 driver
+* Your own disc image of Pro Evolution Soccer 5 (SLES_535.44)
+
+
+Getting started
+---------------
+
+1. Unzip this folder somewhere you can write to (not Program Files). By
+   default, the game keeps its saves in your Windows Saved Games folder.
+2. Run the executable. The first time, it asks for your disc image and
+   checks that it is the right disc.
+
+Alt+Enter switches between a window and fullscreen.
+
+
+Controls
+--------
+
+A game controller works as a DualShock 2 (with rumble). Keyboard: arrow keys
+the D-pad, X Cross, C Circle, Z Square, V Triangle, Enter Start, Backspace
+Select, Q / E L1 / R1, 1 / 3 L2 / R2.
+
+
+Files and saved data
+--------------------
+
+  pc_settings.ini                         your bootstrap settings and disc image
+  %USERPROFILE%\Saved Games\PES 5\save\     the game's ordinary local saved data
+  *.log                                   what the last run did (useful in a bug report)
+
+
+Known issues
+------------
+
+(The game's own - fill in.)
+
+
+Licences
+--------
+
+Third-party licences are in THIRD-PARTY-NOTICES.txt.

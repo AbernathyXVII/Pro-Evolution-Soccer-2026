@@ -1,0 +1,10 @@
+{
+  "name": "Pro Evolution Soccer 5 (SLES-53544)",
+  "title": "Pro Evolution Soccer 5",
+  "version": "0.0.1-dev",
+  "iso": "C:/PES5-PC/Pro Evolution Soccer 5.iso",
+  "run_settings": {
+    "mcserv.present_as_existing": "on"
+  },
+  "executable": "SLES_535.44"
+}
