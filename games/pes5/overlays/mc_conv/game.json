@@ -1,0 +1,15 @@
+{
+  "name": "Pro Evolution Soccer 5: mc_conv.ovl",
+  "overlay": {
+    "of": "../..",
+    "image": "../../extracted/overlays/mc_conv.bin",
+    "address": "0x008B1000",
+    "size": "0x8880",
+    "code": [
+      [
+        "0x008B1080",
+        "0x008B4A40"
+      ]
+    ]
+  }
+}

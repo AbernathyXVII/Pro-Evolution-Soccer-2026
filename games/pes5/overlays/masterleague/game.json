@@ -1,0 +1,15 @@
+{
+  "name": "Pro Evolution Soccer 5: masterleague.ovl",
+  "overlay": {
+    "of": "../..",
+    "image": "../../extracted/overlays/masterleague.bin",
+    "address": "0x00A90800",
+    "size": "0x9B300",
+    "code": [
+      [
+        "0x00A90880",
+        "0x00B18BC0"
+      ]
+    ]
+  }
+}

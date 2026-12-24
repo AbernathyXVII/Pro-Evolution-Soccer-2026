@@ -1,0 +1,15 @@
+{
+  "name": "Pro Evolution Soccer 5: netlib.ovl",
+  "overlay": {
+    "of": "../..",
+    "image": "../../extracted/overlays/netlib.bin",
+    "address": "0x007B7000",
+    "size": "0x72180",
+    "code": [
+      [
+        "0x007B7080",
+        "0x008158C0"
+      ]
+    ]
+  }
+}

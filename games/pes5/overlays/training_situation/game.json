@@ -1,0 +1,15 @@
+{
+  "name": "Pro Evolution Soccer 5: training_situation.ovl",
+  "overlay": {
+    "of": "../..",
+    "image": "../../extracted/overlays/training_situation.bin",
+    "address": "0x008B1000",
+    "size": "0x11D00",
+    "code": [
+      [
+        "0x008B1080",
+        "0x008C07C0"
+      ]
+    ]
+  }
+}

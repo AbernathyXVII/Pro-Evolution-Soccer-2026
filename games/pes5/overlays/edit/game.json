@@ -1,0 +1,15 @@
+{
+  "name": "Pro Evolution Soccer 5: edit.ovl",
+  "overlay": {
+    "of": "../..",
+    "image": "../../extracted/overlays/edit.bin",
+    "address": "0x00B2C000",
+    "size": "0x189E00",
+    "code": [
+      [
+        "0x00B2C080",
+        "0x00BC1940"
+      ]
+    ]
+  }
+}

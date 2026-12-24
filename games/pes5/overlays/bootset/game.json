@@ -1,0 +1,15 @@
+{
+  "name": "Pro Evolution Soccer 5: bootset.ovl",
+  "overlay": {
+    "of": "../..",
+    "image": "../../extracted/overlays/bootset.bin",
+    "address": "0x008B1000",
+    "size": "0x5600",
+    "code": [
+      [
+        "0x008B1080",
+        "0x008B4E40"
+      ]
+    ]
+  }
+}

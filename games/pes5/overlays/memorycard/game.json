@@ -1,0 +1,15 @@
+{
+  "name": "Pro Evolution Soccer 5: memorycard.ovl",
+  "overlay": {
+    "of": "../..",
+    "image": "../../extracted/overlays/memorycard.bin",
+    "address": "0x005D1000",
+    "size": "0x40480",
+    "code": [
+      [
+        "0x005D1080",
+        "0x00608EC0"
+      ]
+    ]
+  }
+}

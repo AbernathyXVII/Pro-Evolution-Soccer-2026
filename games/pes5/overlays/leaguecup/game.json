@@ -1,0 +1,15 @@
+{
+  "name": "Pro Evolution Soccer 5: leaguecup.ovl",
+  "overlay": {
+    "of": "../..",
+    "image": "../../extracted/overlays/leaguecup.bin",
+    "address": "0x00A90800",
+    "size": "0x38480",
+    "code": [
+      [
+        "0x00A90880",
+        "0x00AAF840"
+      ]
+    ]
+  }
+}

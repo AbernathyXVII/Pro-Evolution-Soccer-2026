@@ -1,0 +1,15 @@
+{
+  "name": "Pro Evolution Soccer 5: league_common.ovl",
+  "overlay": {
+    "of": "../..",
+    "image": "../../extracted/overlays/league_common.bin",
+    "address": "0x008E9800",
+    "size": "0x1A6900",
+    "code": [
+      [
+        "0x008E9880",
+        "0x009716C0"
+      ]
+    ]
+  }
+}

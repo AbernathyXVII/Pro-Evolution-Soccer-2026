@@ -70,6 +70,89 @@ same address, each keeps a variant in a hand file. The discovery cycles undo
 what passo_ram.py added to the cache if it would change another translation,
 then make the new function a hand file (cycles 516 and 524).
 
+## Overlays from OVER.AFS
+
+The screens load their code from OVER.AFS, an uncompressed AFS archive of 35
+entries. Each entry begins with a 0x80-byte header that is loaded with it:
+
+| Offset | Field |
+|---|---|
+| +0x00 | "MWo3" |
+| +0x04 | a number |
+| +0x08 | the load address |
+| +0x0C | the end of the code, relative to the load address |
+| +0x10 | the size of the data |
+| +0x14 | the size of the BSS |
+| +0x18 | the end of the image (absolute) |
+| +0x20 | the name |
+
+The code runs from +0x80 to the end of the code. 24 entries hold code, 8.5 MB
+in all against the executable's 2.7 MB; game.ovl alone is 3.57 MB. The other
+11 hold only data. The overlays load at eight addresses, nine of them at
+0x008B1000. PES 5 calls FlushCache(2) after each load (ten times up to the
+menu), and that clears the host's call cache.
+
+`tools/overlays.py` unpacks the overlays into `extracted/overlays/` and writes
+an `overlays/<name>/game.json` for each, which game.json lists. Each is
+analysed and lifted like the executable: `analyze.py --game
+games/pes5/overlays/<name>`, then `lift.py --game games/pes5/overlays/<name>
+--emit --jobs 2`. For the 24 overlays that took 3.6 hours and gave 19,735
+functions, 15,941 of them verified (74% of their code). generate() gives each
+overlay a namespace and a table. The host runs the function of the overlay
+whose first 16 bytes are in memory at the address. Three function starts
+begin alike in two overlays: 0x00886DA0 (formation, training_common),
+0x008B1080 (training_free, training_situation) and 0x00A9D4D0 (leaguecup,
+masterleague). There the host compares the whole function.
+
+51 of the overlays' functions disagree with the original in the check: 47 in
+one register, 4 in memory. They are emitted NOT VERIFIED, like the untestable
+ones. The ones looked at begin where no function of that overlay does.
+masterleague's 0x00AAA608-0x00AAA680 are the cases of a jump table, two
+instructions each that branch into another function's code. game.ovl's
+0x00B64640 pops a stack frame it never opened: the executable calls that
+address for another overlay. One function of https.ovl, 0x0091B4A0 (863
+places a register jump can land), keeps MSVC at /O2 on its file for about an
+hour, in lift.py's check and in the game's build alike.
+
+build/port/runtime-code had kept 473 sections from runs. 425 of them are an
+overlay's code, byte for byte, at their address. The others are BOOT.AFS and
+11 captures of zeros. The boot reads BOOT.AFS whole to 0x008B0FB0: bootset.ovl
+lands at its own address, and the code and data from 0x008B5500 run where they
+are. That code is in no overlay. Neither are the second variants of some hand
+files, which are the bytes of one of the executable's functions at an overlay
+address (at 0x005D9590 a run found SLES_535.44's bytes from +0x4B2A0). Such
+code runs the game's own translation from RAM, or a hand file's variant, as
+before.
+
+The executable's calls into an overlay's range are function starts in the
+analysis of every overlay there. defaultdataset.ovl got one at 0x008EB0F0, in
+the middle of 0x008EB060's loop, because the executable calls select.ovl's
+function at that address. The analysis gave 0x008EB0F0 the loop body before it
+as an out-of-line piece. lift.py ended that piece with a tail call to the
+place where it runs on: the function's own start. So each iteration nested a
+call, and the first run with the overlays crashed at the menu. Now lift.py
+emits a goto there (2026-12-24). In the executable this changed only
+0x002C89F8.
+
+With 19 overlays, the run to frame 3800 calls the same 2,928 functions in the
+same order as before. It also calls 11 more, each where the analysis begins a
+function that a translation from RAM held whole. 394 of the functions it
+calls run an overlay's translation. Before, 248 ran translations from RAM, 74
+ran hand variants and 49 ran copies; now 5, 0 and 2 do. With all 24
+overlays, and without the hand files below, the run is the same, call for
+call.
+
+The host looks in the overlays first, so a hand file whose every variant is an
+overlay's translation no longer ran. 65 of the 87 hand files named after an
+address were such. They were removed on 2026-12-24, with their lines in
+`config/names.csv`. The 22 left each have a variant that is no overlay's
+code: BOOT.AFS's, or a function of the executable's at that address. In place
+of the 65, generate() translates 63 of their addresses from RAM again, as it
+does any other address a run found. The captures it has there are mostly of
+other code (BOOT.AFS's, at 0x008B1208-0x008B4C68). Those translations do not
+run on an overlay's code: the host finds the overlay's translation first, and
+compares a RAM translation's bytes before it runs one.
+
 ## Memory card
 
 Before its first save PES 5 asks mcserv's getentspace (procedure 0x12) how

@@ -1,0 +1,15 @@
+{
+  "name": "Pro Evolution Soccer 5: training_common.ovl",
+  "overlay": {
+    "of": "../..",
+    "image": "../../extracted/overlays/training_common.bin",
+    "address": "0x0086A000",
+    "size": "0x46980",
+    "code": [
+      [
+        "0x0086A080",
+        "0x008A6440"
+      ]
+    ]
+  }
+}

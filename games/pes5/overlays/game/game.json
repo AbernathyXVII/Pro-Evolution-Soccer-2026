@@ -1,0 +1,15 @@
+{
+  "name": "Pro Evolution Soccer 5: game.ovl",
+  "overlay": {
+    "of": "../..",
+    "image": "../../extracted/overlays/game.bin",
+    "address": "0x008E9800",
+    "size": "0x3C1980",
+    "code": [
+      [
+        "0x008E9880",
+        "0x00C7C5C0"
+      ]
+    ]
+  }
+}

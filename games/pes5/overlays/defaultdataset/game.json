@@ -1,0 +1,15 @@
+{
+  "name": "Pro Evolution Soccer 5: defaultdataset.ovl",
+  "overlay": {
+    "of": "../..",
+    "image": "../../extracted/overlays/defaultdataset.bin",
+    "address": "0x008E9800",
+    "size": "0xEE380",
+    "code": [
+      [
+        "0x008E9880",
+        "0x008EB140"
+      ]
+    ]
+  }
+}

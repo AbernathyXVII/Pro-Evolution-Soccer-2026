@@ -1,0 +1,15 @@
+{
+  "name": "Pro Evolution Soccer 5: enter.ovl",
+  "overlay": {
+    "of": "../..",
+    "image": "../../extracted/overlays/enter.bin",
+    "address": "0x008B1000",
+    "size": "0x38800",
+    "code": [
+      [
+        "0x008B1080",
+        "0x008DEDC0"
+      ]
+    ]
+  }
+}
