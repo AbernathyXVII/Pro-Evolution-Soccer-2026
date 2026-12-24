@@ -724,6 +724,44 @@ void GsTakesImagesInBlocks() {
     Check(wrong == 0, "GS image packets taken in blocks store as a word at a time");
 }
 
+// A local-to-host transfer (TRXDIR 1) sends out what an upload of the same
+// rectangle took, packed the same way, for every format - PES 5 reads its
+// picture back before the kick-off.
+void GsSendsOutWhatItTook() {
+    using namespace ps2host::gs;
+    const u32 psms[] = {PSMCT32, PSMCT24, PSMCT16, PSMCT16S, PSMT8, PSMT4, PSMT8H, PSMT4HL, PSMT4HH,
+                        PSMZ32, PSMZ24, PSMZ16, PSMZ16S};
+    u32 seed = 11, wrong = 0;
+    for (u32 psm : psms) {
+        const u32 w = 38, h = 9;                // an even count: 4-bit pixels fill whole bytes
+        const u32 bits = (psm == PSMCT32 || psm == PSMZ32) ? 32 : (psm == PSMCT24 || psm == PSMZ24) ? 24
+                         : (psm == PSMT8 || psm == PSMT8H) ? 8
+                         : (psm == PSMT4 || psm == PSMT4HL || psm == PSMT4HH) ? 4 : 16;
+        const u32 bytes = w * h * bits / 8, qwords = (bytes + 15) / 16;
+        std::vector<u32> stream;
+        auto qword = [&](u64 low, u64 high) {
+            stream.insert(stream.end(), {u32(low), u32(low >> 32), u32(high), u32(high >> 32)});
+        };
+        const u64 buffer = 0x40 | u64(2) << 16 | u64(psm) << 24;         // BP 0x40, BW 2, the format
+        qword(4 | u64(1) << 60, 0xE);                                     // A+D, four registers
+        qword(buffer | buffer << 32, 0x50);                               // BITBLTBUF: both ways the same
+        qword(5 | u64(3) << 16 | u64(5) << 32 | u64(3) << 48, 0x51);      // TRXPOS: (5, 3) both ways
+        qword(w | u64(h) << 32, 0x52);                                    // TRXREG
+        qword(0, 0x53);                                                   // TRXDIR: host to local
+        qword(qwords | u64(2) << 58, 0);                                  // IMAGE
+        for (u32 i = 0; i < 4 * qwords; ++i) stream.push_back(seed = seed * 1664525u + 1013904223u);
+        auto gs = std::make_unique<Gs>();
+        gs->Words(3, stream.data(), u32(stream.size()));
+        gs->WriteRegister(0x53, 1);                                       // TRXDIR: local to host
+        std::vector<std::uint8_t> out(16 * qwords + 32, 0xEE);
+        const std::size_t got = gs->TakeDownload(out.data(), out.size());
+        const auto* sent = reinterpret_cast<const std::uint8_t*>(stream.data() + 4 * 6);
+        if (got != 16 * qwords || std::memcmp(out.data(), sent, bytes) != 0 || gs->TakeDownload(out.data(), 16) != 0)
+            ++wrong;
+    }
+    Check(wrong == 0, "a local-to-host transfer sends out what the upload took, for every format");
+}
+
 // cells whose right edge lies on a whole pixel, translucent: drawn on both
 // sides they doubled a column.
 void GsFillsTopLeft() {
@@ -2484,6 +2522,7 @@ int main() {
     GsKeepsAFlatDepthExact();
     GsFillsTopLeft();
     GsTakesImagesInBlocks();
+    GsSendsOutWhatItTook();
     GsTakesRegisterPacketsInBlocks();
     TexturePackNamesAsPcsx2();
 #if PS2HOST_VULKAN

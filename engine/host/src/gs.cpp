@@ -213,6 +213,7 @@ void Gs::Apply(u32 address, u64 value) {
                     Touch(Bits(bitbltbuf_, 0, 14), Bits(bitbltbuf_, 16, 6), Bits(bitbltbuf_, 24, 6),
                           Bits(trxpos_, 0, 11), Bits(trxpos_, 16, 11), w, h, false);
             }
+            if (trxdir_ == 1) LocalToHost();
             if (trxdir_ == 2) {
                 LocalToLocal();
                 if (on_transfer_done) on_transfer_done();
@@ -317,6 +318,52 @@ void Gs::LocalToLocal() {
         for (u32 x = 0; x < w; ++x) copy[y * w + x] = memory.Read(sbp, sbw, (sx + x) % 2048, (sy + y) % 2048, spsm);
     for (u32 y = 0; y < h; ++y)
         for (u32 x = 0; x < w; ++x) memory.Write(dbp, dbw, (dx + x) % 2048, (dy + y) % 2048, dpsm, copy[y * w + x]);
+}
+
+// Local to host: the rectangle read out at TRXDIR, in turn after the draws
+// before it, packed as TransferBlock unpacks an upload.
+void Gs::LocalToHost() {
+    Finish();
+    const u32 sbp = Bits(bitbltbuf_, 0, 14), sbw = Bits(bitbltbuf_, 16, 6), psm = Bits(bitbltbuf_, 24, 6);
+    const u32 sx = Bits(trxpos_, 0, 11), sy = Bits(trxpos_, 16, 11);
+    const u32 w = Bits(trxreg_, 0, 12), h = Bits(trxreg_, 32, 12);
+    download_.clear();
+    download_at_ = 0;
+    bool upper = false;                         // 4-bit pixels: the byte's upper half next
+    for (u32 y = 0; y < h; ++y)
+        for (u32 x = 0; x < w; ++x) {
+            const u32 p = memory.Read(sbp, sbw, (sx + x) % 2048, (sy + y) % 2048, psm);
+            switch (psm) {
+                case PSMCT32: case PSMZ32:
+                    for (u32 i = 0; i < 4; ++i) download_.push_back(u8(p >> 8 * i));
+                    break;
+                case PSMCT24: case PSMZ24:
+                    for (u32 i = 0; i < 3; ++i) download_.push_back(u8(p >> 8 * i));
+                    break;
+                case PSMCT16: case PSMCT16S: case PSMZ16: case PSMZ16S:
+                    download_.push_back(u8(p));
+                    download_.push_back(u8(p >> 8));
+                    break;
+                case PSMT8: case PSMT8H:
+                    download_.push_back(u8(p));
+                    break;
+                case PSMT4: case PSMT4HL: case PSMT4HH:
+                    if (upper) download_.back() |= u8(p << 4);
+                    else download_.push_back(u8(p));
+                    upper = !upper;
+                    break;
+                default:
+                    return;
+            }
+        }
+    download_.resize((download_.size() + 15) & ~std::size_t(15));     // whole quadwords, as the GS sends them
+}
+
+std::size_t Gs::TakeDownload(u8* out, std::size_t bytes) {
+    const std::size_t n = std::min(bytes, download_.size() - download_at_);
+    std::memcpy(out, download_.data() + download_at_, n);
+    download_at_ += n;
+    return n;
 }
 
 // ---------------------------------------------------------------- CLUT

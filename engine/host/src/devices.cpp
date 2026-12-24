@@ -384,6 +384,31 @@ std::string Walk(const Channel& ch, u32 chcr, bool describe) {
     *Register(ch.base) = state.chcr;
     return text;
 }
+
+/* VIF1's transfer the other way (CHCR's DIR clear): out of its FIFO into
+   memory, what a local-to-host transfer reads out of the GS (TakeDownload) -
+   not VIFcodes. PES 5 reads its picture back a row at a time before the
+   kick-off; each row's 64 quadwords of stale memory, decoded as commands,
+   took the MSKPATH3 that unmasks PATH3 after it as their data, and the
+   picture froze for good. Past what the GS has, memory is left as it was
+   (as PCSX2 leaves it).
+   shortcut: the FIFO's own reads (VIF1_FIFO, VIF1_STAT's FQC) give none of it;
+   needed once a game takes the rest of a download from there. */
+std::string Vif1ToMemory(const Channel& ch, bool describe) {
+    Memory& m = GuestMemory();
+    const u32 madr = u32(m.Read(ch.base + kMadr, 4)), qwc = u32(m.Read(ch.base + kQwc, 4)) & 0xFFFFu;
+    SyncGs();                                   // TRXDIR taken: the rectangle read out
+    std::vector<u8> bytes(16 * std::size_t(qwc));
+    const std::size_t got = gs::TheGs().TakeDownload(bytes.data(), bytes.size());
+    m.WriteBytes(madr, bytes.data(), got);
+    *Register(ch.base + kMadr) = madr + 16 * qwc;
+    *Register(ch.base + kQwc) = 0;
+    if (!describe) return {};
+    char text[96];
+    std::snprintf(text, sizeof text, "%u quadwords to memory, %zu bytes of them from the GS", unsigned(qwc), got);
+    return text;
+}
+
 constexpr u32 kVif1Fifo = 0x10005000u;
 
 }  // namespace
@@ -780,7 +805,10 @@ void InstallDevices() {
                              unsigned(memory.Read(madr, 4)), unsigned(memory.Read(qwc, 4)), unsigned(value),
                              calls.c_str());
             }
-            const std::string walked = ch.walked ? Walk(ch, u32(value), describe) : std::string();
+            const bool to_memory = ch.base == 0x10009000u && !(value & 1);
+            const std::string walked = to_memory   ? Vif1ToMemory(ch, describe)
+                                       : ch.walked ? Walk(ch, u32(value), describe)
+                                                   : std::string();
             if (describe) Note(key, ch.walked ? std::string(text) + ": " + walked : std::string(text));
             *Register(chcr) &= ~0x100u;                         // done
             SetDStat(d_stat | (1u << ch.status_bit));

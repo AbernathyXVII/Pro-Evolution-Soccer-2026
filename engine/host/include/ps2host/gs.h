@@ -254,6 +254,10 @@ public:
 
     /* Changes whenever an image transfer or a local copy writes local memory. */
     u64 uploads() const { return uploads_; }
+    /* A local-to-host transfer's pixels (TRXDIR 1), packed as an upload sends
+       them: up to `bytes` of what is left of them into `out` - VIF1's transfer
+       to memory takes them. Returns how many. */
+    std::size_t TakeDownload(u8* out, std::size_t bytes);
 
     u64 primitives() const { return primitives_; }
     u64 pixels_drawn() const { Finish(); return pixels_; }
@@ -324,6 +328,7 @@ public:
     mutable TouchSeen last_transfer{};
 private:
     void LocalToLocal();
+    void LocalToHost();
 
     std::FILE* record_ = nullptr;               // BeginRecord's stream
     Context ctx_[2];
@@ -338,6 +343,8 @@ private:
     u32 trx_x_ = 0, trx_y_ = 0;
     bool trx_active_ = false;
     u32 trx_partial_ = 0, trx_partial_bytes_ = 0;    // 24-bit pixels across quadwords
+    std::vector<u8> download_;                      // LocalToHost's, from download_at_ on still to go
+    std::size_t download_at_ = 0;
     u32 cbp0_ = 0, cbp1_ = 0;                       // CLUT bases CLD compares with
     // Privileged.
     u64 pmode_ = 0, smode2_ = 0, dispfb_[2] = {}, display_[2] = {}, bgcolor_ = 0;
