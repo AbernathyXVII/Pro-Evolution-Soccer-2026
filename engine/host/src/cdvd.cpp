@@ -23,6 +23,8 @@
 
 namespace ps2host {
 
+std::vector<u8> CdStream(const std::vector<u8>& data);
+
 namespace {
 
 std::vector<u8> Word(u32 value) {
@@ -169,17 +171,21 @@ std::vector<u8> PesIop770(u32 procedure, const std::vector<u8>& data) {
 // How long a read takes the drive: a 24x CD's 3.6 MB/s, after a seek. Games
 // time things by it - Mister Mosquito's stage loader moves a sound bank a
 // jingle still plays from, which the seconds its reads take let end first.
-// Fast (FastDisc): an SSD's - the image is read in the time the RPC takes.
 // PS2HOST_DISC_SPEED=n: the drive n times as fast, for measuring what the
 // drive's time costs a loading screen.
-u64 ReadTimeNs(std::size_t bytes) {
+u64 DriveTimeNs(std::size_t bytes) {
     constexpr u64 kSeekNs = 2000000, kBytesPerSecond = 3686400;
     static const double speed = [] {
         const char* text = std::getenv("PS2HOST_DISC_SPEED");
         return text ? std::max(1.0, std::atof(text)) : 1.0;
     }();
-    if (FastDisc()) return 50000 + u64(bytes) * 1000000000ull / (400ull << 20);
     return u64(double(kSeekNs + u64(bytes) * 1000000000ull / kBytesPerSecond) / speed);
+}
+
+// Fast (FastDisc): an SSD's - the image is read in the time the RPC takes.
+u64 ReadTimeNs(std::size_t bytes) {
+    if (FastDisc()) return 50000 + u64(bytes) * 1000000000ull / (400ull << 20);
+    return DriveTimeNs(bytes);
 }
 
 
@@ -224,6 +230,8 @@ std::vector<u8> NCommand(u32 procedure, const std::vector<u8>& data) {
             DelayRpcReply(ReadTimeNs(size));
             return Word(1);
         }
+        case 9:
+            return CdStream(data);
         case 14:
             return Word(2);
         default:
@@ -234,6 +242,65 @@ std::vector<u8> NCommand(u32 procedure, const std::vector<u8>& data) {
 }
 
 }  // namespace
+
+// Streaming, sceCdSt* (N-command 9), as PES 5's library sends it (its
+// _CdStream, 0x00115298): { u32 lsn, size, EE buffer, command, u8 mode[3]:
+// trycount, spindlctrl, datapattern }, answered with one word:
+//   5 init   lsn = the ring buffer's sectors (size its banks, buffer its
+//            IOP address)                                            -> 1
+//   1 start  from sector lsn, in the mode given                      -> 1
+//   2 read   size sectors into the EE buffer -> (error << 16) | sectors read
+//   3 stop, 4 seek to lsn, 9 seek (the same here), 7 pause, 8 resume -> 1
+//   6 stat   the sectors the ring holds
+// The drive fills the ring ahead of the reads, so a read is served a ring's
+// worth at most (sceCdStRead's blocking mode asks again for the rest), its
+// answer after the drive's time: the thread that waits for it is what lets
+// lower ones run - PES 5's movie decoder, 20 below its reader.
+std::vector<u8> CdStream(const std::vector<u8>& data) {
+    static u32 ring = 0, next = 0, pattern = 0;
+    static bool started = false;
+    if (data.size() < 0x13) return Word(0);
+    const u32 lsn = At(data, 0), size = At(data, 4), buffer = At(data, 8), command = At(data, 12);
+    char text[96];
+    std::snprintf(text, sizeof text, "CD: stream command %u (sector %u, %u, 0x%08X)", unsigned(command),
+                  unsigned(lsn), unsigned(size), unsigned(buffer));
+    Note("cd stream " + std::to_string(command), text);
+    switch (command) {
+        case 5:
+            ring = lsn;
+            started = false;
+            return Word(1);
+        case 1:
+            next = lsn;
+            pattern = data[0x12];
+            started = true;
+            return Word(1);
+        case 2: {
+            if (!started) return Word(0);
+            const u32 count = ring ? std::min(size, ring) : size;
+            std::vector<u8> bytes(std::size_t(count) * Disc::PatternSize(pattern));
+            if (!GuestDisc().IsOpen() || !GuestDisc().ReadPattern(next, count, pattern, bytes.data()))
+                return Word(0x30u << 16);                   // SCECdErREAD: past the disc's end
+            GuestMemory().WriteBytes(buffer, bytes.data(), bytes.size());
+            next += count;
+            // The drive's time even with a fast disc: a stream is used as it plays,
+            // and the wait is when the decoder runs. Fast, it starved after two
+            // pictures, and the player's stall check ended the movie.
+            DelayRpcReply(DriveTimeNs(bytes.size()));
+            return Word(count);
+        }
+        case 3:
+            started = false;
+            return Word(1);
+        case 4: case 9:
+            next = lsn;
+            return Word(1);
+        case 6:
+            return Word(started ? ring : 0);
+        default:
+            return Word(1);
+    }
+}
 
 void InstallIopServers() {
     InstallFileIo();

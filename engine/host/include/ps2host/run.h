@@ -138,8 +138,13 @@ void DelayRpcReply(u64 ns);
 /* Ask for interrupts to be delivered at the running thread's next loop head. */
 void RequestDelivery();
 /* The RPC-end packet answering an RPC request packet, for a server at
-   `server` with receive buffers `buffer`/`cbuffer` (IOP addresses). */
+   `server` with receive buffers `buffer`/`cbuffer` (IOP addresses): a
+   module's, due after the console's round trip unless DelayRpcReply set a
+   time. */
 void QueueRpcEnd(const std::vector<u8>& request, u32 server, u32 buffer, u32 cbuffer);
+/* The host time to the first queued answer when it is such a round trip's
+   (0: due), < 0 otherwise: what EE threads that all wait skip to. */
+s64 NanosToIopRoundTrip();
 /* The IOP services the engine implements: CD/DVD (cdvd.cpp), ... */
 void InstallIopServers();
 void InstallFileIo();
@@ -636,8 +641,9 @@ s64 NanosToNextTimerEvent();
 void DeliverTimers();
 /* The host's clock, in nanoseconds (timers.cpp), which the EE timers, alarms
    and the IOP's time follow. Real time by default. With --virtual-time it is
-   the scheduler's: each spent loop budget advances it by a fixed slice and
-   waiting skips it to the next event, so a scripted run is the same run on any
+   the scheduler's: each spent loop budget advances it by a fixed slice (less,
+   one cut short for a module's RPC answer) and waiting skips it to the next
+   event, so a scripted run is the same run on any
    machine, under any load. Chosen before anything reads it. */
 u64 ClockNs();
 void SetVirtualClock(bool on);

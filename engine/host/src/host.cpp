@@ -246,12 +246,31 @@ struct CachedCall {
     u32 address = 0;
     GuestFunction function = nullptr;   // (the entry's own, here: no second load from the table)
     u64* count = nullptr;
+    const CodeCheck* check = nullptr;   // code translated from RAM: compared at every call
 };
 constexpr std::size_t kCallCache = 1u << 14;
 CachedCall g_call_cache[kCallCache];
 
 const OverlayEntry* g_overlays = nullptr;
 std::size_t g_overlay_count = 0;
+
+const CodeCheck* g_checks = nullptr;
+std::size_t g_check_count = 0;
+
+// The bytes the translation at `address` was made from, if it was made from RAM.
+const CodeCheck* CheckOf(u32 address) {
+    const CodeCheck* end = g_checks + g_check_count;
+    const CodeCheck* at = std::lower_bound(
+        g_checks, end, address, [](const CodeCheck& e, u32 a) { return e.address < a; });
+    return (at != end && at->address == address) ? at : nullptr;
+}
+
+// Whether the code at `address` is the code `check`'s translation was made from.
+// Compared at every call, not only after a FlushCache: a loader need not flush.
+bool StillThere(const CodeCheck& check, u32 address) {
+    const u8* here = GuestMemory().Translate(address, check.size);
+    return here && std::memcmp(here, check.words, check.size) == 0;
+}
 
 // The function of the overlay whose code is in memory at `address`, if the
 // address is in an overlay and one is: its first bytes there are the original's.
@@ -418,6 +437,12 @@ void CodeChanged() {
     for (CachedCall& line : g_call_cache) line = CachedCall{};
 }
 
+void RegisterCodeChecks(const CodeCheck* checks, std::size_t count) {
+    g_checks = checks;
+    g_check_count = count;
+    for (CachedCall& line : g_call_cache) line = CachedCall{};
+}
+
 void Override(u32 address, GuestFunction function, const char* name) {
     g_overrides[address] = FunctionEntry{address, function, name, 0};
     for (CachedCall& line : g_call_cache) line = CachedCall{};
@@ -490,7 +515,8 @@ void CompleteGuestCall(lifted::Context& c, u32 return_address, u32 entry_sp) {
 
 void Dispatch(lifted::Context& c, u32 address) {
     CachedCall& line = g_call_cache[(address >> 2) & (kCallCache - 1)];
-    if (line.address == address && line.function && !g_watching) {
+    if (line.address == address && line.function && !g_watching &&
+        (!line.check || StillThere(*line.check, address))) {
         if (g_count_calls) ++*line.count;
         if (g_trace) std::fprintf(stderr, "[call] %s\n", Describe(address).c_str());
         Frame frame(address);
@@ -522,10 +548,17 @@ void Dispatch(lifted::Context& c, u32 address) {
         }
         throw Unimplemented{"a call to " + Hex(address) + ", which has no translated function"};
     }
+    // A copy's bytes too must be the ones the translation it runs was made from.
+    const CodeCheck* check =
+        entry >= g_table && entry < g_table + g_count ? CheckOf(entry->address) : nullptr;
+    if (check && !StillThere(*check, address))
+        throw Unimplemented{"a call to " + Hex(address) + ", whose code is not the code its translation "
+                            "was made from (other code was loaded there; port.py keeps one translation "
+                            "an address)"};
     u64& count = RunStats().calls[address];
     if (++count == 1 || g_trace)
         std::fprintf(stderr, "[call] %s\n", Describe(address).c_str());
-    if (cacheable) line = CachedCall{address, entry->function, &count};
+    if (cacheable) line = CachedCall{address, entry->function, &count, check};
     if (g_watching && std::find(g_watch.begin(), g_watch.end(), address) != g_watch.end()) {
         std::fprintf(stderr, "[watch] %s a0=%016llX a1=%016llX a2=%016llX a3=%016llX "
                      "f12=%08X f13=%08X ra=%08X s0=%08X s1=%08X sp=%08X gp=%08X t0=%08X\n",

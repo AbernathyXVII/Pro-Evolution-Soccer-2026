@@ -60,6 +60,18 @@ void RegisterOverlays(const OverlayEntry* overlays, std::size_t count);
    call into an overlay finds the one now loaded. */
 void CodeChanged();
 
+/* Code the program puts in RAM at run time, translated from a run's snapshot
+   (port.py): the bytes each such translation was made from, `size` of them,
+   sorted by address. A call runs one only while memory holds those bytes:
+   other code loaded there since (another screen's overlay at the same
+   address) stops the run at that call instead of running the wrong one. */
+struct CodeCheck {
+    u32 address;
+    u32 size;
+    const u32* words;
+};
+void RegisterCodeChecks(const CodeCheck* checks, std::size_t count);
+
 /* A host implementation that runs instead of the guest function at `address`.
    Overrides take precedence over translated functions; registering twice
    replaces the earlier one. */

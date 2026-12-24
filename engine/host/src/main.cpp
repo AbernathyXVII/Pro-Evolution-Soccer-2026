@@ -31,6 +31,8 @@ extern const ps2host::FunctionEntry kGuestFunctions[];
 extern const std::size_t kGuestFunctionCount;
 extern const ps2host::OverlayEntry kGuestOverlays[];
 extern const std::size_t kGuestOverlayCount;
+extern const ps2host::CodeCheck kGuestCodeChecks[];
+extern const std::size_t kGuestCodeCheckCount;
 #ifdef PS2HOST_PGO_GENERATE
 extern "C" int __llvm_profile_write_file(void);   // PS2HOST_PGO=generate (LLVM's profile runtime)
 #endif
@@ -231,6 +233,7 @@ int main(int argc, char** argv) {
 #endif
     ps2host::RegisterFunctions(kGuestFunctions, kGuestFunctionCount);
     ps2host::RegisterOverlays(kGuestOverlays, kGuestOverlayCount);
+    ps2host::RegisterCodeChecks(kGuestCodeChecks, kGuestCodeCheckCount);
     RegisterGameOverrides();
     const int code = ps2host::Main(argc, argv);
     // The incremental porting runner consumes pes5.log after each stopped

@@ -94,6 +94,9 @@ struct Thread {
     // next loop head, and this is what it was.
     bool delivery_requested = false;
     s64 saved_budget = 0;
+    // --virtual-time: a slice the scheduler cut short for a module's RPC
+    // answer, the iterations its loop head charges the clock; 0: a whole one.
+    s64 short_slice = 0;
 };
 
 }  // namespace
@@ -739,12 +742,14 @@ void LoopHead(lifted::Context& c, u32 address) {
     if (s.virtual_time && !s.current->delivery_requested) {
         // A slice ran: its time passes; what that time brings is delivered. In
         // an idle loop, the time to the next event passes at once.
-        u64 step = u64(kSliceIterations) * kNsPerIteration;
+        u64 step = u64(s.current->short_slice ? s.current->short_slice : kSliceIterations) * kNsPerIteration;
+        s.current->short_slice = 0;
         if (idle) {
             u64 wait = s.next_vblank_ns > ClockNs() ? s.next_vblank_ns - ClockNs() : 0;
-            const s64 timer = NanosToNextTimerEvent(), alarm = NanosToNextAlarm();
+            const s64 timer = NanosToNextTimerEvent(), alarm = NanosToNextAlarm(), rpc = NanosToIopRoundTrip();
             if (timer >= 0) wait = std::min(wait, u64(timer));
             if (alarm >= 0) wait = std::min(wait, u64(alarm));
+            if (rpc >= 0) wait = std::min(wait, u64(rpc));
             step = std::max<u64>(wait, u64(kIdleSliceIterations) * kNsPerIteration);
         }
         AdvanceClock(step);
@@ -1073,11 +1078,13 @@ void RunThreads(const lifted::Context& initial, u32 entry, s64 loop_budget) {
                 throw GuestExit{0};                 // the program's first thread returned
             if (s.virtual_time) {
                 // Every thread waits: time skips to the next vertical blank or
-                // timer or alarm interrupt, whichever comes first.
+                // timer or alarm interrupt, or a module's RPC answer, whichever
+                // comes first.
                 u64 wait = s.next_vblank_ns > ClockNs() ? s.next_vblank_ns - ClockNs() : 0;
-                const s64 timer = NanosToNextTimerEvent(), alarm = NanosToNextAlarm();
+                const s64 timer = NanosToNextTimerEvent(), alarm = NanosToNextAlarm(), rpc = NanosToIopRoundTrip();
                 if (timer >= 0) wait = std::min(wait, u64(timer));
                 if (alarm >= 0) wait = std::min(wait, u64(alarm));
+                if (rpc >= 0) wait = std::min(wait, u64(rpc));
                 AdvanceClock(wait);
                 DeliverTimers();
                 DeliverAlarms();
@@ -1127,6 +1134,18 @@ void RunThreads(const lifted::Context& initial, u32 entry, s64 loop_budget) {
             continue;
         }
         idle = 0;
+        // --virtual-time: a module's RPC answer due within the thread's slice
+        // stops it in time, as its interrupt would - a whole slice was 20
+        // round trips, PES 5's idle counter running through each of them.
+        if (s.virtual_time) {
+            const s64 rpc = NanosToIopRoundTrip();
+            const s64 iterations = rpc > 0 ? (rpc + s64(kNsPerIteration) - 1) / s64(kNsPerIteration) : 0;
+            s64& budget = next->delivery_requested ? next->saved_budget : next->context.budget;
+            if (iterations && budget > iterations) {
+                budget = iterations;
+                next->short_slice = iterations;
+            }
+        }
         s.current = next;
         ++next->runs;
         next->state = State::Running;
@@ -1476,22 +1495,35 @@ bool ThreadSyscall(lifted::Context& c, s32 number, u64& result) {
             result = id;
             return true;
         }
-        case 0x11: case -0x11:                       // RemoveIntcHandler(cause, id)
+        case 0x11: case -0x11: {                     // RemoveIntcHandler(cause, id)
+            // The kernel answers how many handlers the cause has left, and
+            // _EnableIntc/_DisableIntc whether the cause's state changed: PES
+            // 5's movie player turns VBLANK_START back on after removing its
+            // handler only if it was on before and another handler is left.
+            // Answered 1 and 0, the game's vertical-blank counter stopped with
+            // the movie, and its frame loop waited for it for ever.
             s.handlers.erase(a1);
-            result = 0;
+            u32 left = 0;
+            for (const auto& [id, h] : s.handlers) left += h.cause == a0;
+            result = left;
             return true;
+        }
         case 0x12: case -0x12: {                     // AddDmacHandler(channel, handler, next, arg)
             const u32 id = s.next_handler++;
             s.dmac_handlers[id] = Handler{a0, a1, u32(c.r[7])};
             result = id;
             return true;
         }
-        case 0x13: case -0x13:                       // RemoveDmacHandler(channel, id)
+        case 0x13: case -0x13: {                     // RemoveDmacHandler(channel, id): those left
             s.dmac_handlers.erase(a1);
-            result = 0;
+            u32 left = 0;
+            for (const auto& [id, h] : s.dmac_handlers) left += h.cause == a0;
+            result = left;
             return true;
-        case 0x16: case -0x16: {                     // _EnableDmac(channel)
+        }
+        case 0x16: case -0x16: {                     // _EnableDmac(channel): 1 if it was off
             const u32 bit = 1u << (a0 & 31);
+            result = DmacInterruptEnabled(s, a0 & 31) ? 0 : 1;
             s.dmac_mask |= bit;
             // A channel that ended while its interrupt was off interrupts
             // now, as the DMAC's line is status AND mask - if its status
@@ -1501,20 +1533,19 @@ bool ThreadSyscall(lifted::Context& c, s32 number, u64& result) {
             const u32* stat = reinterpret_cast<const u32*>(GuestMemory().Translate(0x1000E010u, 4));
             if ((s.dmac_missed & bit) && stat && (*stat & bit)) PostDmac(a0 & 31);
             s.dmac_missed &= ~bit;
-            result = 1;
             return true;
         }
-        case 0x17: case -0x17:                       // _DisableDmac(channel)
+        case 0x17: case -0x17:                       // _DisableDmac(channel): 1 if it was on
+            result = DmacInterruptEnabled(s, a0 & 31) ? 1 : 0;
             s.dmac_mask &= ~(1u << (a0 & 31));
-            result = 1;
             return true;
-        case 0x14: case -0x14:                       // _EnableIntc(cause)
+        case 0x14: case -0x14:                       // _EnableIntc(cause): 1 if it was off
+            result = ((s.intc_mask >> (a0 & 31)) & 1) ? 0 : 1;
             s.intc_mask |= 1u << (a0 & 31);
-            result = 1;
             return true;
-        case 0x15: case -0x15:                       // _DisableIntc(cause)
+        case 0x15: case -0x15:                       // _DisableIntc(cause): 1 if it was on
+            result = (s.intc_mask >> (a0 & 31)) & 1;
             s.intc_mask &= ~(1u << (a0 & 31));
-            result = 1;
             return true;
         default:
             return false;

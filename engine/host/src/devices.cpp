@@ -11,8 +11,8 @@
  *      (16 quadwords deep), and GIF_STAT's FQC counts it - code handing PATH3
  *      over to VIF1 waits for the GIF to have taken its data before letting VIF1
  *      go. Unmasking drains it.
- * GS:  CSR reports a vertical blank on every read, its field bit alternating, so
- *      a wait for the next frame ends.
+ * GS:  CSR reports a vertical blank on every read, and its field bit the
+ *      vertical blanks' count's, so a wait for the other field ends at the next.
  * Timers: in host time, with their interrupts (timers.cpp).
  * VIF1: quadwords stored to its FIFO are decoded as VIFcodes (vif.cpp);
  *      MSKPATH3 shows in GIF_STAT's M3P bit, which code that hands PATH3 over
@@ -853,8 +853,11 @@ void InstallDevices() {
         });
     });
     m.OnRead(kGsCsr, [](u32, u64 stored) {
-        static u64 field = 0;
-        field ^= 1u << 13;                          // FIELD alternates each frame
+        // FIELD turns over at each vertical blank. Flipped at each read instead,
+        // two reads a frame (a vblank handler's, then the game's after its wait)
+        // showed the game one field for ever: PES 5's movie player waits for the
+        // other field (0x001340F0) and never drew a picture.
+        const u64 field = (FrameNumber() & 1) << 13;
         return (stored & ~u64(1u << 13)) | field | (1u << 3);   // VSINT pending
     });
     m.OnRead(0x1000F000u, [](u32, u64) { return u64(IntcStat()); });     // INTC_STAT

@@ -85,10 +85,12 @@ def translated_functions(directory: str) -> list:
     return sorted(found)
 
 
-def dispatch_source(addresses, names: dict, untranslated=(), sizes=None, discovered_sizes=None) -> str:
+def dispatch_source(addresses, names: dict, untranslated=(), sizes=None, discovered_sizes=None,
+                    checks=None) -> str:
     """The dispatch table: every translated function, by address, with its name
     where one is known; functions with no translation are listed with no code, so
-    a call to one is reported by name."""
+    a call to one is reported by name. `checks`: {address: the bytes} of code
+    translated from RAM (ps2host::CodeCheck), which the host compares at a call."""
     entries = sorted(set(addresses) | set(untranslated))
     lines = ['#include "ps2host/host.h"', ""]
     lines += ["void F_%08X(lifted::Context& c);" % a for a in addresses]
@@ -108,6 +110,18 @@ def dispatch_source(addresses, names: dict, untranslated=(), sizes=None, discove
             size = discovered_sizes.get(address, 0)
         lines.append("    {0x%08Xu, %s, %s, %du}," % (address, code, label, size))
     lines += ["};", "extern const std::size_t kGuestFunctionCount = %d;" % len(entries), ""]
+    checks = checks or {}
+    for address in sorted(checks):
+        code = checks[address]
+        assert code and len(code) % 4 == 0, "0x%08X: %d bytes of code" % (address, len(code))
+        words = ["0x%08Xu" % w for w in struct.unpack("<%dI" % (len(code) // 4), code)]
+        lines.append("static const u32 kCode_%08X[] = {" % address)
+        lines += ["    " + ", ".join(words[at:at + 8]) + "," for at in range(0, len(words), 8)]
+        lines.append("};")
+    lines += ["extern const ps2host::CodeCheck kGuestCodeChecks[] = {"]
+    lines += ["    {0x%08Xu, %du, kCode_%08X}," % (a, len(checks[a]), a) for a in sorted(checks)]
+    lines += [] if checks else ["    {0, 0, nullptr},"]
+    lines += ["};", "extern const std::size_t kGuestCodeCheckCount = %d;" % len(checks), ""]
     return "\n".join(lines)
 
 
@@ -143,7 +157,7 @@ def overlays_source(game, out: str, pairs=()) -> str:
                     "using namespace lifted;", "", "namespace %s {" % space, "",
                     "/* Reached at run time; no function in the overlay's analysis starts "
                     "there. NOT VERIFIED. */", ""]
-            body += [text for _source, text, _size in (found[a] for a in sorted(found))]
+            body += [found[a][1] for a in sorted(found)]
             _write_if_changed(os.path.join(out, wrapper), "\n".join(body + ["}", ""]))
         for name in sorted(os.listdir(translated)):
             if name.endswith(".cpp"):
@@ -380,7 +394,7 @@ def diagnostic_runtime_copy_sections(game, pairs) -> list:
 
 
 def discovered_functions(game, path: str, pairs=None) -> dict:
-    """{run address: (source address, C++, byte extent)} for code found copied at run time, translated
+    """{run address: (source address, C++, byte extent, the bytes)} for code found copied at run time, translated
     at their run addresses from the executable's bytes, or from the previous
     run's RAM snapshot when an AFS overlay supplied the code."""
     if pairs is None:
@@ -451,7 +465,8 @@ def discovered_functions(game, path: str, pairs=None) -> dict:
             # that will actually run.
             try:
                 length = gaps.function_extent(code, run, run)
-                found[run] = (source, lift.lift_function(code, run, run, run + length), length)
+                found[run] = (source, lift.lift_function(code, run, run, run + length), length,
+                              bytes(code[:length]))
                 break
             except (ValueError, lift.Refused) as exc:
                 last = exc
@@ -608,7 +623,7 @@ def generate(game) -> str:
                   "/* Code found copied at run time, translated at its run address. NOT VERIFIED. */",
                   ""]
         for run in runs:
-            source, text, _size = discovered[run]
+            source, text = discovered[run][:2]
             if run in prefetched:
                 copies += ["/* 0x%08X: direct target of code reached at run time. NOT VERIFIED. */" % run, text]
                 names.setdefault(run, "direct target of code reached at run time")
@@ -649,7 +664,15 @@ def generate(game) -> str:
     path = os.path.join(out, "dispatch.cpp")
     sizes = {f["addr"]: f["size"] for f in database["functions"]}
     discovered_sizes = {address: value[2] for address, value in discovered.items()}
-    text = dispatch_source(sorted(set(addresses) | set(discovered)), names, untranslated, sizes, discovered_sizes)
+    # Code outside the executable was translated from a run's RAM, where other
+    # code can be loaded later (another screen's overlay): the host runs each
+    # translation only on the bytes it was made from.
+    elf = game.load_elf()
+    first = elf.exec_sections[0].addr
+    end = first + len(elf.section_data(elf.exec_sections[0]))
+    checks = {address: value[3] for address, value in discovered.items() if not first <= address < end}
+    text = dispatch_source(sorted(set(addresses) | set(discovered)), names, untranslated, sizes, discovered_sizes,
+                           checks)
     _write_if_changed(path, text)
     # Named so that the overlays' own sources (overlay_*.cpp) never take it for one.
     _write_if_changed(os.path.join(out, "dispatch_overlays.cpp"),

@@ -46,6 +46,7 @@
 /* vu_corpus.cpp (vurecomp.py --corpus, as the build goes): the random programs, compiled. */
 const ps2host::VuCompiled* VuGeneratedPrograms(std::size_t* count);
 namespace ps2host { std::vector<u8> Logged(u32, const std::vector<u8>&); }
+namespace ps2host { std::vector<u8> CdStream(const std::vector<u8>&); }
 
 namespace {
 
@@ -299,6 +300,25 @@ void InterruptReferSemaStatusWorks() {
               m.Read(kStatus + 8, 4) == 2 && m.Read(kStatus + 12, 4) == 0 &&
               m.Read(kStatus + 16, 4) == 0x44 && m.Read(kStatus + 20, 4) == 0x1234,
           "iReferSemaStatus fills the semaphore status");
+}
+
+// As the kernel answers: _EnableIntc/_DisableIntc whether the cause's state
+// changed, RemoveIntcHandler how many handlers the cause has left.
+void IntcCallsAnswerAsTheKernel() {
+    auto call = [](u32 number, u32 a0, u32 a1) {
+        lifted::Context context{};
+        context.r[3] = number;
+        context.r[4] = a0;
+        context.r[5] = a1;
+        ps2host::KernelSyscall(context);
+        return u32(context.r[2]);
+    };
+    constexpr u32 kCause = 30;                       // no device raises it
+    const u32 first = call(0x10, kCause, 0x00100000u), second = call(0x10, kCause, 0x00100040u);
+    Check(call(0x14, kCause, 0) == 1 && call(0x14, kCause, 0) == 0, "_EnableIntc: 1 if the cause was off");
+    Check(call(0x15, kCause, 0) == 1 && call(0x15, kCause, 0) == 0, "_DisableIntc: 1 if the cause was on");
+    Check(call(0x11, kCause, second) == 1 && call(0x11, kCause, first) == 0,
+          "RemoveIntcHandler: the handlers the cause has left");
 }
 
 void WideWritesReachEveryWordsHook() {
@@ -1154,6 +1174,68 @@ void MemoryCardKeepsSaves() {
     fs::remove_all(card, error);
 }
 
+// sceCdSt*: a ring of 4 sectors over a 16-sector disc whose every sector holds its number.
+void CdStreamReadsFromTheRing() {
+    using ps2host::kSectorSize;
+    std::vector<u8> image(16 * kSectorSize);
+    for (std::size_t i = 0; i < image.size(); ++i) image[i] = u8(i / kSectorSize);
+    ps2host::GuestDisc().Use(image);
+    auto stream = [](u32 command, u32 lsn, u32 size, u32 buffer) {
+        std::vector<u8> data(0x14, 0);
+        const u32 words[4] = {lsn, size, buffer, command};
+        std::memcpy(data.data(), words, sizeof words);
+        const auto answer = ps2host::CdStream(data);
+        u32 result = 0;
+        std::memcpy(&result, answer.data(), sizeof result);
+        return result;
+    };
+    constexpr u32 buffer = 0x00180000;
+    Check(stream(5, 4, 2, 0) == 1, "cd stream: init");
+    Check(stream(2, 0, 1, buffer) == 0, "cd stream: nothing to read before the start");
+    Check(stream(1, 2, 0, 0) == 1 && stream(6, 0, 0, 0) == 4, "cd stream: started, the ring full");
+    Check(stream(2, 0, 3, buffer) == 3 && generated::ReadU8(buffer) == 2 &&
+              generated::ReadU8(buffer + 2 * kSectorSize) == 4,
+          "cd stream: reads on from the start");
+    Check(stream(2, 0, 9, buffer) == 4 && generated::ReadU8(buffer) == 5 &&
+              generated::ReadU8(buffer + 3 * kSectorSize) == 8,
+          "cd stream: a read takes a ring's worth at most");
+    Check(stream(4, 14, 0, 0) == 1 && stream(2, 0, 4, buffer) == 0x30u << 16,
+          "cd stream: past the disc's end, a read error and no sectors");
+    Check(stream(3, 0, 0, 0) == 1 && stream(2, 0, 1, buffer) == 0, "cd stream: nothing after the stop");
+    ps2host::DelayRpcReply(0);                  // the reads' drive time, for no RPC end here
+    ps2host::GuestDisc().Use({});
+}
+
+// A module's RPC answer comes after the console's round trip, and threads that
+// all wait skip to it; a device's time (DelayRpcReply) is not such a trip.
+void ModuleRpcAnswersAfterARoundTrip() {
+    constexpr u32 kPacket = 0x00100000u, kTransfer = 0x00100100u, kReceive = 0x00100200u;
+    ps2host::Memory& m = ps2host::GuestMemory();
+    for (u32 i = 0; i < 0x20; i += 4) m.Write(kPacket + i, 0u, 4);
+    m.Write(kPacket, 0x20u, 4);                         // the packet's size
+    m.Write(kPacket + 8, 0x80000000u, 4);               // SIF command: the EE receives at...
+    m.Write(kPacket + 16, kReceive, 4);
+    const u32 transfer[4] = {kPacket, 0u, 0x20u, 0u};
+    for (u32 i = 0; i < 4; ++i) m.Write(kTransfer + 4 * i, transfer[i], 4);
+    ps2host::SifDma(kTransfer, 1);
+    ps2host::SetVirtualClock(true);
+    const std::vector<u8> request(0x40, 0);
+    ps2host::QueueRpcEnd(request, 0x00180000u, 0x00180100u, 0x00180200u);
+    Check(!ps2host::IopReplyPending() && ps2host::NanosToIopRoundTrip() == 50000,
+          "IOP: a module's answer waits the round trip");
+    ps2host::AdvanceClock(50000);
+    Check(ps2host::IopReplyPending() && ps2host::NanosToIopRoundTrip() == 0 && ps2host::DeliverIopReply() &&
+              m.Read(kReceive + 8, 4) == 0x80000008u,
+          "IOP: then it is delivered, an RPC end");
+    ps2host::DelayRpcReply(2000000);
+    ps2host::QueueRpcEnd(request, 0x00180000u, 0x00180100u, 0x00180200u);
+    Check(!ps2host::IopReplyPending() && ps2host::NanosToIopRoundTrip() < 0,
+          "IOP: a device's time is not a round trip");
+    ps2host::AdvanceClock(2000000);
+    Check(ps2host::DeliverIopReply() && ps2host::IopRepliesQueued() == 0, "IOP: the device's answer, at its time");
+    ps2host::SetVirtualClock(false);
+}
+
 void McservReportsActualIo() {
     namespace fs = std::filesystem;
     const auto unique = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -2007,6 +2089,35 @@ void CopiedCodeMustBeInstructionAligned() {
     ps2host::RegisterFunctions(nullptr, 0);
 }
 
+// Code translated from RAM runs only on the bytes it was made from: another
+// overlay loaded at its address stops the call, the call cache's too.
+void CodeFromRamRunsOnlyOnItsBytes() {
+    constexpr u32 at = 0x00640000u;
+    static const ps2host::FunctionEntry functions[] = {{at, OverlayA, "found at run time", 8u}};
+    static const u32 words[] = {0x27BDFFF0u, 0x03E00008u};
+    static const ps2host::CodeCheck checks[] = {{at, 8u, words}};
+    ps2host::Memory& m = ps2host::GuestMemory();
+    m.Write(at, words[0], 4);
+    m.Write(at + 4, words[1], 4);
+    ps2host::RegisterFunctions(functions, std::size(functions));
+    ps2host::RegisterCodeChecks(checks, std::size(checks));
+    lifted::Context c{};
+    g_overlay_ran = 0;
+    ps2host::Dispatch(c, at);
+    Check(g_overlay_ran == 1, "code from RAM: its own bytes run its translation");
+    m.Write(at + 4, 0u, 4);                         // another overlay's code
+    g_overlay_ran = 0;
+    bool refused = false;
+    try { ps2host::Dispatch(c, at); }
+    catch (const ps2host::Unimplemented&) { refused = true; }
+    Check(refused && g_overlay_ran == 0, "code from RAM: other bytes there do not run its translation");
+    m.Write(at + 4, words[1], 4);
+    ps2host::Dispatch(c, at);
+    Check(g_overlay_ran == 1, "code from RAM: loaded again, it runs again");
+    ps2host::RegisterCodeChecks(nullptr, 0);
+    ps2host::RegisterFunctions(nullptr, 0);
+}
+
 // A common PS2 compiler pattern is a shared epilogue entered with jal: it
 // restores an older caller's $ra and stack rather than the function that
 // entered it.  The native dispatcher must drop the intervening C++ calls and
@@ -2287,6 +2398,7 @@ int main() {
     LibnetSendsDatagrams();
     OverlaysRunWhatIsLoaded();
     CopiedCodeMustBeInstructionAligned();
+    CodeFromRamRunsOnlyOnItsBytes();
     SharedEpiloguesRejoinTheirOlderCaller();
     MirrorsReachTheSameRam();
     LoadsExtendAsTheEeDoes();
@@ -2295,6 +2407,7 @@ int main() {
     BiosIsReadOnly();
     VSyncFlagFiresOnce();
     InterruptReferSemaStatusWorks();
+    IntcCallsAnswerAsTheKernel();
     Kseg1ReachesDeviceRegisters();
     DiscFindsFilesByPath();
     IopReferThreadStatusReportsTheSdkLayout();
@@ -2320,6 +2433,8 @@ int main() {
     VifRunsMicroprogramsOnAVu();
     MemoryCardKeepsSaves();
     McservReportsActualIo();
+    CdStreamReadsFromTheRing();
+    ModuleRpcAnswersAfterARoundTrip();
     VuLanesAreTheModel();
     VuCompiledIsTheInterpreter();
     VuFastIsTheExactButFlags();

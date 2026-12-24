@@ -46,7 +46,16 @@ constexpr u32 kServerBase = 0x00180000u;
 struct Reply {
     std::vector<u8> packet;
     u64 due_ns = 0;                      // not before (ClockNs); 0: at once
+    bool round_trip = false;             // a module's answer (QueueRpcEnd): an idle EE waits for it
 };
+
+// An RPC a module serves answers after the console's round trip (the SIF's
+// transfers, the IOP's thread switches), and the EE's other threads run
+// meanwhile. Answered at once, a caller never gave way: PES 5's movie player
+// asks the sound's block transfer where it plays at every turn of its loop,
+// and its picture decoder, a lower priority, ran only during the CD's reads -
+// a picture in four vertical blanks, and the movie stopped.
+constexpr u64 kModuleRpcNs = 50000;
 
 struct Iop {
     u32 receive_buffer = 0;              // the EE's, from command 0x80000000
@@ -261,7 +270,18 @@ void SifDma(u32 transfers, u32 count) {
 }
 
 void QueueRpcEnd(const std::vector<u8>& request, u32 server, u32 buffer, u32 cbuffer) {
+    Iop& iop = I();
+    const bool round_trip = !iop.next_delay_ns;     // else a device's time, as DelayRpcReply set it
+    if (round_trip) iop.next_delay_ns = kModuleRpcNs;
     QueueEnd(request, kRpcCall, server, buffer, cbuffer);
+    iop.replies.back().round_trip = round_trip;
+}
+
+s64 NanosToIopRoundTrip() {
+    const Iop& iop = I();
+    if (iop.replies.empty() || !iop.receive_buffer || !iop.replies.front().round_trip) return -1;
+    const u64 now = ClockNs(), due = iop.replies.front().due_ns;
+    return due > now ? s64(due - now) : 0;
 }
 
 void QueueIopPacket(std::vector<u8> packet) {

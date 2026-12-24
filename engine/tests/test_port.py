@@ -30,6 +30,15 @@ class TestDispatch(unittest.TestCase):
                                 '{0x00100010u, F_00100010, nullptr, 0u},'])
         self.assertIn("kGuestFunctionCount = 3;", text)
         self.assertIn("void F_00100008(lifted::Context& c);", text)
+        self.assertIn("{0, 0, nullptr},", text)          # no code from RAM: an empty CodeCheck table
+        self.assertIn("kGuestCodeCheckCount = 0;", text)
+
+    def test_code_from_ram_keeps_the_bytes_it_was_translated_from(self):
+        code = bytes.fromhex("f0ffbd27" "0800e003")       # addiu sp,sp,-16; jr ra
+        text = port.dispatch_source([0x008B3908], {}, (), {}, {0x008B3908: 8}, {0x008B3908: code})
+        self.assertIn("static const u32 kCode_008B3908[] = {\n    0x27BDFFF0u, 0x03E00008u,\n};", text)
+        self.assertIn("{0x008B3908u, 8u, kCode_008B3908},", text)
+        self.assertIn("kGuestCodeCheckCount = 1;", text)
 
 
 class TestRuntimeCopies(unittest.TestCase):
