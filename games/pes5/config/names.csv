@@ -27,21 +27,62 @@ address,name,source
 0x00607930,save frontend overlay (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_00603980.cpp
 0x00608080,save frontend overlay (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_00603980.cpp
 0x00608290,save frontend overlay (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_00603980.cpp
-0x008B2778,found at run time,added by Codex from a RAM capture (2026-11-12): src/lifted/manual_008B2778.cpp
-0x008B2830,found at run time,Codex's build of 2026-11-11 - the generator now lifts another overlay copy: src/lifted/manual_008B2830.cpp
-0x008B2AB0,copy of 0x01D8CCD0,re-lifted by Codex from a RAM capture (2026-11-12): src/lifted/manual_008B2AB0.cpp
-0x008B2AE0,copy of 0x01D8CD00,re-lifted by Codex from a RAM capture (2026-11-12): src/lifted/manual_008B2AE0.cpp
+0x008B2778,overlay-specific runtime code (signature checked),0: added by Codex from a RAM capture (2026-11-12) (168 bytes); 1: the RAM of discovery cycle 394 (2026-12-24): src/lifted/manual_008B2778.cpp
+0x008B2830,overlay-specific runtime code (signature checked),0: Codex's build of 2026-11-11 - the generator now lifts another overlay copy (880 bytes); 1: the RAM of discovery cycle 312 (2026-12-24): src/lifted/manual_008B2830.cpp
+0x008B2AB0,overlay-specific runtime code (signature checked),0: re-lifted by Codex from a RAM capture (2026-11-12) (36 bytes): src/lifted/manual_008B2AB0.cpp
+0x008B2AE0,overlay-specific runtime code (signature checked),0: re-lifted by Codex from a RAM capture (2026-11-12) (456 bytes): src/lifted/manual_008B2AE0.cpp
 0x008B2CB0,overlay-specific runtime code,overlay variants checked by Codex (2026-12-17): src/lifted/manual_008B2CB0.cpp
-0x008B3578,found at run time,added by Codex from a RAM capture (2026-11-12): src/lifted/manual_008B3578.cpp
-0x008B38B0,found at run time,re-lifted by Codex from a RAM capture (2026-11-12): src/lifted/manual_008B38B0.cpp
-0x008B3BB0,found at run time,Codex's build of 2026-11-11 - the generator now lifts another overlay copy: src/lifted/manual_008B3BB0.cpp
-0x008B45C0,found at run time,Codex's build of 2026-11-11 - the generator now lifts another overlay copy: src/lifted/manual_008B45C0.cpp
-0x008B4600,found at run time,Codex's build of 2026-11-11 - the generator now lifts another overlay copy: src/lifted/manual_008B4600.cpp
-0x008B49E0,found at run time,added by Codex from a RAM capture (2026-11-12): src/lifted/manual_008B49E0.cpp
-0x008B4A60,found at run time,added by Codex from a RAM capture (2026-11-12): src/lifted/manual_008B4A60.cpp
+0x008B3578,overlay-specific runtime code (signature checked),0: added by Codex from a RAM capture (2026-11-12) (812 bytes); 1: the RAM of discovery cycle 360 (2026-12-24): src/lifted/manual_008B3578.cpp
+0x008B38B0,overlay-specific runtime code (signature checked),0: re-lifted by Codex from a RAM capture (2026-11-12) (604 bytes): src/lifted/manual_008B38B0.cpp
+0x008B3BB0,overlay-specific runtime code (signature checked),0: Codex's build of 2026-11-11 - the generator now lifts another overlay copy (8 bytes); 1: the RAM of discovery cycle 309 (2026-12-24): src/lifted/manual_008B3BB0.cpp
+0x008B45C0,overlay-specific runtime code (signature checked),0: Codex's build of 2026-11-11 - the generator now lifts another overlay copy (132 bytes); 1: the RAM of discovery cycle 310 (2026-12-24): src/lifted/manual_008B45C0.cpp
+0x008B4600,overlay-specific runtime code (signature checked),0: Codex's build of 2026-11-11 - the generator now lifts another overlay copy (68 bytes); 1: the RAM of discovery cycle 311 (2026-12-24): src/lifted/manual_008B4600.cpp
+0x008B49E0,overlay-specific runtime code (signature checked),0: added by Codex from a RAM capture (2026-11-12) (24 bytes): src/lifted/manual_008B49E0.cpp
+0x008B4A60,overlay-specific runtime code (signature checked),0: added by Codex from a RAM capture (2026-11-12) (92 bytes): src/lifted/manual_008B4A60.cpp
 0x00CECBA0,save frontend overlay (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_module.cpp
 0x00CECD30,save frontend overlay (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_module_init.cpp
 0x00CED560,save frontend overlay (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_module_init.cpp
 0x00CEE1F0,save frontend overlay (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_module.cpp
 0x00CF51D0,save frontend overlay (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_module.cpp
 0x00CF5940,save frontend overlay (signature checked),lifted by Codex from a save-path RAM snapshot (2026-12-18): src/lifted/manual_save_module.cpp
+0x008B37E0,overlay-specific runtime code (signature checked),0: the intro movie's RAM (cycle 306) (2026-12-24): src/lifted/manual_008B37E0.cpp
+0x008B3908,overlay-specific runtime code (signature checked),0: the intro movie's RAM (a run after cycle 307) (2026-12-24); 1: translated before, by generate() from the reference RAM: src/lifted/manual_008B3908.cpp
+0x008EA580,overlay-specific runtime code (signature checked),0: translated before, by generate(); 1: the RAM of discovery cycle 313 (2026-12-24): src/lifted/manual_008EA580.cpp
+0x005D97D0,overlay-specific runtime code (signature checked),0: translated before, by generate(); 1: the RAM of discovery cycle 321 (2026-12-24): src/lifted/manual_005D97D0.cpp
+0x00602FE0,overlay-specific runtime code (signature checked),0: translated before, by generate(); 1: the RAM of discovery cycle 329 (2026-12-24): src/lifted/manual_00602FE0.cpp
+0x00CF26D0,overlay-specific runtime code (signature checked),0: translated before, by generate(); 1: the RAM of discovery cycle 330 (2026-12-24): src/lifted/manual_00CF26D0.cpp
+0x005FA1F0,overlay-specific runtime code (signature checked),0: translated before, by generate(); 1: the RAM of discovery cycle 331 (2026-12-24): src/lifted/manual_005FA1F0.cpp
+0x005D9590,overlay-specific runtime code (signature checked),0: translated before, by generate(); 1: the RAM of discovery cycle 356 (2026-12-24): src/lifted/manual_005D9590.cpp
+0x008B36F8,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 363 (2026-12-24): src/lifted/manual_008B36F8.cpp
+0x008B3870,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 371 (2026-12-24): src/lifted/manual_008B3870.cpp
+0x008B4C68,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 374 (2026-12-24): src/lifted/manual_008B4C68.cpp
+0x008B2208,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 384 (2026-12-24): src/lifted/manual_008B2208.cpp
+0x008B2448,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 385 (2026-12-24): src/lifted/manual_008B2448.cpp
+0x008B4AC8,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 386 (2026-12-24): src/lifted/manual_008B4AC8.cpp
+0x008B3298,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 387 (2026-12-24): src/lifted/manual_008B3298.cpp
+0x008B2D40,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 388 (2026-12-24): src/lifted/manual_008B2D40.cpp
+0x008B4A28,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 389 (2026-12-24): src/lifted/manual_008B4A28.cpp
+0x008B1910,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 390 (2026-12-24): src/lifted/manual_008B1910.cpp
+0x008B1FE8,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 391 (2026-12-24): src/lifted/manual_008B1FE8.cpp
+0x008B2BA0,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 393 (2026-12-24): src/lifted/manual_008B2BA0.cpp
+0x008B1208,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 395 (2026-12-24): src/lifted/manual_008B1208.cpp
+0x008B1B60,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 396 (2026-12-24): src/lifted/manual_008B1B60.cpp
+0x008B3BB8,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 397 (2026-12-24): src/lifted/manual_008B3BB8.cpp
+0x008B3948,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 398 (2026-12-24): src/lifted/manual_008B3948.cpp
+0x008B3D38,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 399 (2026-12-24): src/lifted/manual_008B3D38.cpp
+0x008B3DB0,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 400 (2026-12-24): src/lifted/manual_008B3DB0.cpp
+0x008B4138,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 416 (2026-12-24): src/lifted/manual_008B4138.cpp
+0x008B4230,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 417 (2026-12-24): src/lifted/manual_008B4230.cpp
+0x008B3F00,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 418 (2026-12-24): src/lifted/manual_008B3F00.cpp
+0x008B4080,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 419 (2026-12-24): src/lifted/manual_008B4080.cpp
+0x008B4330,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 420 (2026-12-24): src/lifted/manual_008B4330.cpp
+0x008B4560,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 421 (2026-12-24): src/lifted/manual_008B4560.cpp
+0x008B4720,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 422 (2026-12-24): src/lifted/manual_008B4720.cpp
+0x008B43D0,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 423 (2026-12-24): src/lifted/manual_008B43D0.cpp
+0x008B4910,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 424 (2026-12-24): src/lifted/manual_008B4910.cpp
+0x008B3E48,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 425 (2026-12-24): src/lifted/manual_008B3E48.cpp
+0x008B3FD0,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 426 (2026-12-24): src/lifted/manual_008B3FD0.cpp
+0x008B4648,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 427 (2026-12-24): src/lifted/manual_008B4648.cpp
+0x008B47F0,overlay-specific runtime code (signature checked),0: translated before, by generate(); 1: the RAM of discovery cycle 428 (2026-12-24): src/lifted/manual_008B47F0.cpp
+0x008B4480,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 429 (2026-12-24): src/lifted/manual_008B4480.cpp
+0x008B3410,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 430 (2026-12-24): src/lifted/manual_008B3410.cpp

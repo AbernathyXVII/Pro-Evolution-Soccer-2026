@@ -16,6 +16,20 @@ another screen, and it deletes anything edited in `build/port/generated/`. The
 says where each came from. Like the rest of `src/`, those files hold the game's
 code and stay out of Git. A hand fix goes there, never into `generated/`.
 
+Until 2026-12-24 the host ran a translation made from RAM on whatever code was
+at its address. Codex's eleven at 0x008B2778-0x008B4A60 came from two RAM
+captures (2026-11-11 and 2026-11-12). Earlier screens and the intro movie hold
+other code there, and ran them anyway: 0x008B3BB0's was a bare return where an
+earlier screen has a 408-byte function. Now dispatch.cpp keeps the bytes each
+translation from RAM was made from (`ps2host::CodeCheck`), and the host
+compares them at every call. Other code there stops the run: "whose code is
+not the code its translation was made from". An address where screens hold
+different code is a hand file with one translation per code, each with its
+bytes. Code that is none of them stops the run with "unrecognized overlay code
+at 0x...", and the discovery cycles add a translation of the code in the stop's
+RAM. 0x005D97D0 is one outside the front end: two modules load different code
+there.
+
 ## Memory card
 
 Before its first save PES 5 asks mcserv's getentspace (procedure 0x12) how
@@ -32,8 +46,58 @@ takes a path not yet translated (0x00217BC0).
 
 ## Intro movie
 
-After the Konami, JFA and adidas screens the game looks up `PES5PAL.PSS`. It
-reads the movie with the CD streaming calls (sceCdSt*, cdvdfsv's N-command 9).
-The host does not implement them and answers with zeros, so the game waits
-forever in the loop at 0x00136AE0. The host already has the IPU that would
-decode the movie.
+After the Konami, JFA and adidas screens the game looks up `PES5PAL.PSS`
+(73,957,380 bytes, 90 seconds). It reads the movie with the CD streaming calls
+(sceCdSt*, cdvdfsv's N-command 9). Until 2026-12-24 the host answered them with
+zeros, and the game waited forever in the loop at 0x00136AE0. Now `CdStream` in
+cdvd.cpp serves them: the drive fills the ring ahead of the reads, and a read
+gets a ring's worth at most.
+
+The player has two threads. The main thread (1, priority 21, its loop at
+0x001352B0) reads 64 KB at a time with a blocking sceCdStRead, demuxes, and
+feeds the sound to sdrdrv. Every turn, F_00135DC0 asks where the SPU2 plays
+(sceSdRemote BlockTransStatus, an RPC). The decoder (thread 16, priority 41,
+entry 0x00137E40) runs only while the main thread waits. It keeps two pictures
+(base+0x53CE8C), and the vertical-blank handler 0x001341C0 shows each over two
+fields. If the stream stalls for 0x8000 ticks of timer 0, the player ends the
+movie.
+
+Three things in the host kept the decoder from running, and the screen black:
+
+- GS CSR's FIELD bit flipped at every read. The player waits for the other
+  field (0x001340F0) right after the vertical-blank handler read it, and it saw
+  the same field forever. FIELD now follows the count of vertical blanks
+  (devices.cpp).
+- With --fast-disc a stream read was answered at once. It now takes the drive's
+  time at any disc speed (cdvd.cpp).
+- An RPC that a module serves was answered at once, so the main thread never
+  gave way while it waited for sdrdrv. The decoder ran only during the CD's
+  reads, about one picture every four vertical blanks, until the stall check
+  ended the movie. A module's answer now comes after a 50 µs round trip
+  (iop.cpp). In virtual time, the thread that runs meanwhile has its slice end
+  at that moment (threads.cpp).
+
+With these fixes the movie plays: 1,461 vertical blanks from its start, none
+without a picture (cycle 434). Played to frame 4800 it takes 124 s of a run's
+150, so the discovery cycles press START at frame 3500. Any button skips the
+movie after 11 pictures.
+
+At its end the player turns VBLANK_START off and removes its handler. It turns
+VBLANK_START back on only if two things hold: the interrupt was already on when
+the player started (what _EnableIntc returned then), and another handler is
+left (what RemoveIntcHandler returns). The host returned 1 and 0, so the game's
+own handler stopped. That handler, 0x0014A2B0, counts at gp-0x5dc0, and the
+frame loop (0x0013DCD0) waited for that counter forever on a black screen. Now
+the host answers as the kernel does: _EnableIntc and _DisableIntc say whether
+the state changed, and RemoveIntcHandler says how many handlers are left. The
+DMAC calls do the same.
+
+The round trip also lets the system threads' idle counter run during boot. That
+is thread 5 (0x0015EC90, priority 8): while the main thread waits, it counts at
+0x0034EB90 until 0x0015F8A8 stops it.
+
+The player's code is an overlay at 0x008B1870-0x008BC1D0, where other screens
+load other code. Run with those screens'
+translations, the decoder returned to address 1 (0x008B3908's epilogue pops
+another frame). See "Translations kept by hand" for the byte check that now
+stops such a call.
