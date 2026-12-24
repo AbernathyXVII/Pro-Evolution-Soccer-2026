@@ -87,3 +87,11 @@ address,name,source
 0x008B4480,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 429 (2026-12-24): src/lifted/manual_008B4480.cpp
 0x008B3410,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 430 (2026-12-24): src/lifted/manual_008B3410.cpp
 0x008BB5A0,overlay-specific runtime code (signature checked),0: translated before, by generate(); 1: the RAM of discovery cycle 439 (2026-12-24): src/lifted/manual_008BB5A0.cpp
+0x008EB0F0,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 516 (2026-12-24): src/lifted/manual_008EB0F0.cpp
+0x008EDFC0,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 517 (2026-12-24): src/lifted/manual_008EDFC0.cpp
+0x008EDFB0,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 518 (2026-12-24): src/lifted/manual_008EDFB0.cpp
+0x008EDE60,overlay-specific runtime code (signature checked),0: translated before, by generate(); 1: the RAM of discovery cycle 520 (2026-12-24): src/lifted/manual_008EDE60.cpp
+0x008EDC90,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 521 (2026-12-24): src/lifted/manual_008EDC90.cpp
+0x0086AA80,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 522 (2026-12-24): src/lifted/manual_0086AA80.cpp
+0x0086B020,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 523 (2026-12-24): src/lifted/manual_0086B020.cpp
+0x008EAFE0,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 524 (2026-12-24): src/lifted/manual_008EAFE0.cpp

@@ -58,6 +58,18 @@ at 0x...", and the discovery cycles add a translation of the code in the stop's
 RAM. 0x005D97D0 is one outside the front end: two modules load different code
 there.
 
+The menu after the title screen loads its code at 0x008E9800-0x008EC000. An
+earlier screen, which Codex captured on 2026-11-10, has other code there.
+generate() lifts such code from the sections that build/port/runtime-code
+keeps, one per function, starting at its address. It used to take the first
+section that held the address, in file-name order. So the menu's
+0x008EAFE0-0x008EB0E8 (264 bytes) re-translated the earlier screen's
+0x008EB060 with the menu's code (cycle 524). Now a function's own section comes
+first (port.covering_sections). Where both screens have a function at the
+same address, each keeps a variant in a hand file. The discovery cycles undo
+what passo_ram.py added to the cache if it would change another translation,
+then make the new function a hand file (cycles 516 and 524).
+
 ## Memory card
 
 Before its first save PES 5 asks mcserv's getentspace (procedure 0x12) how
