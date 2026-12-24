@@ -529,9 +529,14 @@ def lift_function(image: bytes, base: int, start: int, end: int, chunks=()) -> s
             dispatched = sorted(a for a in known if a in by_address)
         labels.update(dispatched)
         loop_heads.update(dispatched)
-    for _first, last in ranges[:-1]:
+    for _first, last in ranges:
         if inside(last):
-            labels.add(last)                # a piece that runs on into another
+            labels.add(last)                # a piece that runs on into another (the last: into the first)
+            final = by_address[last - 4]
+            if final.has_delay_slot and inside(last + 4):
+                # Its branch's slot is that piece's first instruction: the way on
+                # is after it, maybe in code emitted before this piece.
+                labels.add(last + 4)
 
     lines = ["void %s(lifted::Context& c) {" % name_of(start),
              # Where this function returns to: a tail transfer to code it does not
@@ -600,7 +605,11 @@ def lift_function(image: bytes, base: int, start: int, end: int, chunks=()) -> s
             lines.append("    goto L_%08X;" % after if inside(after) else
                          "    lifted::TailCall(c, 0x%08Xu, entry_ra, entry_sp); return;" % after)
             labels.add(after) if inside(after) else None
-    lines.append("    lifted::TailCall(c, 0x%08Xu, entry_ra, entry_sp);  /* runs off the end */" % running)
+    # The last piece can run on into the function's own code (PES 5's 0x008EB0F0,
+    # whose loop lies before it): a tail call to itself there would nest a call
+    # an iteration, until the host's stack ran out.
+    lines.append("    %s  /* runs off the end */" % ("goto L_%08X;" % running if inside(running) else
+                                                    "lifted::TailCall(c, 0x%08Xu, entry_ra, entry_sp);" % running))
     if dispatch:
         # One switch for every jr through a register: a copy at each would be
         # tens of thousands of cases apiece in a big function - beyond what a

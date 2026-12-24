@@ -433,6 +433,26 @@ class TestLiftRefusals(unittest.TestCase):
         self.assertIn("goto L_%08X;" % (BASE + 0x0C), text)      # and back
         self.assertNotIn("TailCall(c, 0x%08Xu" % (BASE + 0x40), text)
 
+    def test_a_chunk_that_runs_on_into_the_function_goes_back_to_it(self):
+        # 10: addiu $v0, 1 / 14: bne $v0, $a1, 0x00 / 1C: jr $ra - and, out of
+        # line before it at 0x00: addiu $a0, 1, running on into 0x10.
+        words = [0x24840001, NOP, NOP, NOP, 0x24420001, 0x1445FFFA, NOP, JR_RA, NOP]
+        image = struct.pack("<%dI" % len(words), *words)
+        text = lift.lift_function(image, BASE, BASE + 0x10, BASE + 0x24, chunks=[(BASE, BASE + 0x10)])
+        self.assertIn("L_%08X:" % (BASE + 0x10), text)
+        self.assertIn("goto L_%08X;  /* runs off the end */" % (BASE + 0x10), text)
+        self.assertNotIn("TailCall(c, 0x%08Xu" % (BASE + 0x10), text)
+
+    def test_a_chunk_whose_call_has_its_slot_in_the_function_goes_on_after_it(self):
+        # 10: addiu $v0, 1 / 14: jr $ra - and, out of line before it at 0x00, a
+        # jal whose delay slot is 0x10 (PES 5's 0x008EAFE0 in defaultdataset.ovl).
+        words = [NOP, NOP, NOP, 0x0C040040, 0x24420001, JR_RA, NOP]
+        image = struct.pack("<%dI" % len(words), *words)
+        text = lift.lift_function(image, BASE, BASE + 0x10, BASE + 0x1C, chunks=[(BASE, BASE + 0x10)])
+        self.assertIn("lifted::Call(c, 0x%08Xu); goto L_%08X;" % (BASE + 0x100, BASE + 0x14),
+                      text.replace("\n    ", " "))
+        self.assertIn("L_%08X:" % (BASE + 0x14), text)
+
     def test_a_register_jump_dispatches_to_what_can_be_its_targets(self):
         # 00: lui $t1, 0x0010 / 04: addiu $t1, $t1, 0x18 / 08: jr $a0 / 0C: nop /
         # 10, 14, 18: addiu $v0, $zero, 1, 2, 3 / 1C: jr $ra / 20: nop; and a jump
