@@ -86,3 +86,4 @@ address,name,source
 0x008B47F0,overlay-specific runtime code (signature checked),0: translated before, by generate(); 1: the RAM of discovery cycle 428 (2026-12-24): src/lifted/manual_008B47F0.cpp
 0x008B4480,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 429 (2026-12-24): src/lifted/manual_008B4480.cpp
 0x008B3410,overlay-specific runtime code (signature checked),0: the RAM of discovery cycle 430 (2026-12-24): src/lifted/manual_008B3410.cpp
+0x008BB5A0,overlay-specific runtime code (signature checked),0: translated before, by generate(); 1: the RAM of discovery cycle 439 (2026-12-24): src/lifted/manual_008BB5A0.cpp
