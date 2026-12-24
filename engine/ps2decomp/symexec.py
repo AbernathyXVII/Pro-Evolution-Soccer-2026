@@ -1383,6 +1383,8 @@ def vu_written(ins) -> set:
         return {vf_lane(ft, lane) for lane in lanes} if ft else set()
     if base in ("vdiv", "vsqrt", "vrsqrt"):
         return {VC_BASE + vu0.REG_Q}
+    if base == "vclipw":
+        return {VC_BASE + vu0.REG_CLIP}
     return set()
 
 

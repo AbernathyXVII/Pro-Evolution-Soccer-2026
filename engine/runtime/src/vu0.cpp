@@ -16,6 +16,8 @@ namespace lifted {
 
 namespace {
 
+constexpr int kRegClip = 18;                               /* vu0.py's REG_CLIP */
+
 /* The special1 FMAC table: (operation, operand: 0-3 a lane of ft, 4 Q, 5 I, 6 ft). */
 struct Fmac { int op; int operand; bool to_acc; };
 
@@ -289,8 +291,16 @@ void Cop2Slow(Context& c, u32 word) {
             write(ft, v);
             return;
         }
-        case 0x2F: case 0x3B: case 0x1F:                   /* vnop, vwaitq, vclipw */
+        case 0x2F: case 0x3B:                              /* vnop, vwaitq */
             return;
+        case 0x1F: {                                       /* vclipw: the clip flag */
+            const double w = std::fabs(Value(c.vf[ft][3]));
+            const double x = Value(a[0]), y = Value(a[1]), z = Value(a[2]);
+            const u32 judgements = u32(x > w) | u32(x < -w) << 1 | u32(y > w) << 2 |
+                                   u32(y < -w) << 3 | u32(z > w) << 4 | u32(z < -w) << 5;
+            c.vc[kRegClip] = ((c.vc[kRegClip] << 6) | judgements) & 0xFFFFFF;
+            return;
+        }
         case 0x38: {                                       /* vdiv */
             const u32 num = c.vf[fs][fsf], den = c.vf[ft][ftf];
             c.vc[kRegQ] = Value(den) == 0.0 ? ((num ^ den) & kSign) | kMax

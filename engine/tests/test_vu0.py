@@ -93,6 +93,25 @@ class TestArithmetic(unittest.TestCase):
         self.assertEqual(vu0.vu_binary("mini", 0x80000412, 0), 0x80000412)
 
 
+def ctc2(rt, reg): return COP2 | (6 << 21) | (rt << 16) | (reg << 11)
+def vclipw(fs, ft): return special2(0x1F, fs, ft, dest=0xE)
+
+
+class TestClipFlag(unittest.TestCase):
+    # vf1 = (2, -3, 0.5, 1) and vf2 = (0, 0, 0, -1), from $a0..$a3.
+    ARGS = (f(2.0) | f(-3.0) << 32, f(0.5) | f(1.0) << 32, 0, f(-1.0) << 32)
+
+    def test_vclipw_judges_x_y_z_against_w_and_shifts_the_flag(self):
+        # vf1 against |vf2w| = 1: +x and -y (0x09); then vf2 against |vf1w| = 1: nothing.
+        m = run(TestArithmetic.LOAD + [vclipw(1, 2), vclipw(2, 1), cfc2(2, vu0.REG_CLIP), JR_RA, 0],
+                self.ARGS)
+        self.assertEqual(m.get(2), 0x09 << 6)
+
+    def test_the_flag_keeps_the_last_four_judgements(self):
+        m = run([ctc2(4, vu0.REG_CLIP), vclipw(0, 0), cfc2(2, vu0.REG_CLIP), JR_RA, 0], (0xFFFFFF,))
+        self.assertEqual(m.get(2), 0xFFFFC0)
+
+
 class TestRefusals(unittest.TestCase):
     def test_reading_the_mac_flags_is_refused(self):
         with self.assertRaises(UnsupportedInstruction):

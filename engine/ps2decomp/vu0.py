@@ -24,9 +24,13 @@ That follows PCSX2's interpreter rather than the hardware, which truncates
 rather than rounds in places, so a result can differ from the console's in the
 last bit. A port that needs bit-exact physics must revisit this model.
 
-The FMAC operations do not compute the MAC, status or clip flags. A program that
-reads them (`cfc2` of control registers 16-18) is refused rather than handed a
-flag that was never set, and so is `vcallms`, which runs VU0 microcode.
+The FMAC operations do not compute the MAC or status flags. A program that reads
+them (`cfc2` of control registers 16 and 17) is refused rather than handed a
+flag that was never set, and so is `vcallms`, which runs VU0 microcode. VCLIP
+does set the clip flag (18): each one shifts it left by six bits and puts its
+judgements below - x, y and z each against +|w| and -|w| - keeping 24 bits
+(PCSX2's _vuCLIP). The flag changes at once, where the hardware's comes four
+cycles later: the programs wait for it before they read it.
 """
 
 from __future__ import annotations
@@ -45,7 +49,7 @@ REG_STATUS, REG_MAC, REG_CLIP, REG_R, REG_I, REG_Q = 16, 17, 18, 20, 21, 22
 # (vcallms is refused) and transfers to VU1 complete when they start, so both are
 # always idle: it reads 0. Code that waits for VU1 polls it, so it is modelled.
 REG_VPU_STAT = 29
-UNREADABLE = {REG_STATUS, REG_MAC, REG_CLIP, 26}
+UNREADABLE = {REG_STATUS, REG_MAC, 26}
 
 
 # The operations execute() implements (mnemonics without their mask suffix).
@@ -251,8 +255,15 @@ def execute(m, word: int, mnemonic: str) -> None:
     if base.startswith("vftoi"):
         write(ft, [vu_ftoi(x, int(base[5:])) for x in vf[fs]])
         return
-    if base in ("vnop", "vwaitq", "vclipw"):
-        return          # vclipw sets only the clip flag, which is not modelled
+    if base in ("vnop", "vwaitq"):
+        return
+    if base == "vclipw":
+        w = abs(value(vf[ft][3]))
+        x, y, z = (value(vf[fs][lane]) for lane in range(3))
+        judgements = ((x > w) | (x < -w) << 1 | (y > w) << 2 | (y < -w) << 3
+                      | (z > w) << 4 | (z < -w) << 5)
+        vc[REG_CLIP] = ((vc[REG_CLIP] << 6) | judgements) & 0xFFFFFF
+        return
     fsf, ftf = (word >> 21) & 3, (word >> 23) & 3
     if base == "vdiv":
         vc[REG_Q] = vu_div(vf[fs][fsf], vf[ft][ftf])
