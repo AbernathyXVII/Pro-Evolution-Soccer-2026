@@ -393,6 +393,17 @@ def diagnostic_runtime_copy_sections(game, pairs) -> list:
     return found
 
 
+def covering_sections(sections, run: int) -> list:
+    """The (bytes, start) sections holding ``run``: the one captured for it (starting there) first.
+
+    Another function's capture can hold the address too when an overlay loads
+    other code at the same addresses (PES 5's title menu over an earlier
+    screen's code); its bytes there are not this function's.
+    """
+    covering = [(data, start) for data, start in sections if start <= run < start + len(data)]
+    return sorted(covering, key=lambda section: section[1] != run)
+
+
 def discovered_functions(game, path: str, pairs=None) -> dict:
     """{run address: (source address, C++, byte extent, the bytes)} for code found copied at run time, translated
     at their run addresses from the executable's bytes, or from the previous
@@ -448,7 +459,7 @@ def discovered_functions(game, path: str, pairs=None) -> dict:
             # snapshot.  Reading arbitrary current RAM here used to erase its
             # translation after the loader reused that memory for a later UI.
             candidates = [data[run - start:run - start + gaps.MAX_FUNCTION]
-                          for data, start in unique_copies if start <= run < start + len(data)]
+                          for data, start in covering_sections(unique_copies, run)]
         if not candidates and source == run and ram is not None and run < len(ram):
             # A directly executed runtime routine has no separate source to
             # compare.  Its current bytes remain the best first observation.

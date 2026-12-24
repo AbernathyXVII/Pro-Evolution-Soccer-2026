@@ -74,6 +74,14 @@ class TestRuntimeCopies(unittest.TestCase):
                          [(bytes(ram[run:run + 4 * len(words)]), run)])
         self.assertEqual(port.runtime_direct_sections(bytes(ram), [(run, run)], [(run, run + 0x40)]), [])
 
+    def test_a_function_is_translated_from_its_own_capture_first(self):
+        """Another overlay's function can cover the address with other code."""
+        other = (b"\x01" * 0x40, 0x00800000)
+        own = (b"\x02" * 0x10, 0x00800020)
+        self.assertEqual(port.covering_sections([other, own], 0x00800020), [own, other])
+        self.assertEqual(port.covering_sections([other, own], 0x00800010), [other])
+        self.assertEqual(port.covering_sections([other, own], 0x00800040), [])
+
 
 class TestRunSettings(unittest.TestCase):
     def test_game_setting_is_forwarded_before_an_explicit_override(self):
