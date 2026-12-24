@@ -273,15 +273,15 @@ bool StillThere(const CodeCheck& check, u32 address) {
 }
 
 // The function of the overlay whose code is in memory at `address`, if the
-// address is in an overlay and one is: its first bytes there are the original's.
+// address is in an overlay and one is: its first bytes there are the original's
+// (all of them, where another overlay's code begins with those as well).
 // OverrideInOverlay's: (overlay name, address) -> the host's function.
 std::map<std::pair<std::string, u32>, FunctionEntry> g_overlay_overrides;
 
-const FunctionEntry* FindInOverlay(u32 address, bool* in_overlay) {
+const FunctionEntry* FindInOverlay(u32 address) {
     for (std::size_t i = 0; i < g_overlay_count; ++i) {
         const OverlayEntry& o = g_overlays[i];
         if (address < o.start || address >= o.end) continue;
-        *in_overlay = true;
         const FunctionEntry* end = o.table + o.count;
         const FunctionEntry* at = std::lower_bound(
             o.table, end, address, [](const FunctionEntry& e, u32 a) { return e.address < a; });
@@ -290,6 +290,10 @@ const FunctionEntry* FindInOverlay(u32 address, bool* in_overlay) {
         const u32 length = at->size && at->size < 16 ? at->size : 16;
         const u8* here = GuestMemory().Translate(address, length);
         if (here && std::memcmp(here, check, length) == 0) {
+            const CodeCheck* whole_end = o.whole + o.whole_count;
+            const CodeCheck* whole = std::lower_bound(
+                o.whole, whole_end, address, [](const CodeCheck& e, u32 a) { return e.address < a; });
+            if (whole != whole_end && whole->address == address && !StillThere(*whole, address)) continue;
             if (!g_overlay_overrides.empty()) {
                 const auto mine = g_overlay_overrides.find({o.name, address});
                 if (mine != g_overlay_overrides.end()) return &mine->second;
@@ -303,10 +307,11 @@ const FunctionEntry* FindInOverlay(u32 address, bool* in_overlay) {
 const FunctionEntry* Find(u32 address) {
     auto found = g_overrides.find(address);
     if (found != g_overrides.end()) return &found->second;
+    // Code at an overlay's address that is no overlay's (PES 5's boot code, read
+    // there with its own pack) runs the game's own translation: one made from a
+    // run's RAM, whose bytes Dispatch compares.
     if (g_overlay_count) {
-        bool in_overlay = false;
-        const FunctionEntry* entry = FindInOverlay(address, &in_overlay);
-        if (entry || in_overlay) return entry;
+        if (const FunctionEntry* entry = FindInOverlay(address)) return entry;
     }
     const FunctionEntry* end = g_table + g_count;
     const FunctionEntry* at = std::lower_bound(
@@ -382,7 +387,8 @@ u32 FindSource(u32 address) {
     // Code in the executable itself that no function starts at - a tail call's
     // target the analysis missed - is its own source.
     if (address >= g_image_start && address < g_image_end) return address;
-    // So is code in an overlay's range: port.py translates it from the overlay.
+    // So is code in an overlay's range: port.py translates it from the overlay,
+    // or from the run's RAM if it is no overlay's.
     for (std::size_t i = 0; i < g_overlay_count; ++i)
         if (address >= g_overlays[i].start && address < g_overlays[i].end) return address;
     constexpr u32 kPattern = 32;

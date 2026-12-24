@@ -2067,6 +2067,65 @@ void OverlaysRunWhatIsLoaded() {
     ps2host::RegisterOverlays(nullptr, 0);
 }
 
+// Two overlays whose functions at one address begin with the same 16 bytes:
+// the rest of their bytes tell which one is loaded.
+void OverlaysTellApartWhatBeginsAlike() {
+    constexpr u32 at = 0x00500000u;
+    static const ps2host::FunctionEntry a[] = {{at, OverlayA, "a", 24u}};
+    static const ps2host::FunctionEntry b[] = {{at, OverlayB, "b", 24u}};
+    static const u32 head[] = {0x27BDFFF0u, 0xFFBF0000u, 0x0C000000u, 0x00000000u};
+    static const u32 a_words[] = {0x27BDFFF0u, 0xFFBF0000u, 0x0C000000u, 0x00000000u, 0x24020001u, 0x03E00008u};
+    static const u32 b_words[] = {0x27BDFFF0u, 0xFFBF0000u, 0x0C000000u, 0x00000000u, 0x24020002u, 0x03E00008u};
+    static const ps2host::CodeCheck a_whole[] = {{at, 24u, a_words}};
+    static const ps2host::CodeCheck b_whole[] = {{at, 24u, b_words}};
+    static const ps2host::OverlayEntry overlays[] = {
+        {"a", at, at + 0x100u, a, 1, head, a_whole, 1},
+        {"b", at, at + 0x100u, b, 1, head, b_whole, 1},
+    };
+    ps2host::RegisterOverlays(overlays, 2);
+    ps2host::Memory& m = ps2host::GuestMemory();
+    lifted::Context c{};
+    for (int i = 0; i < 6; ++i) m.Write(at + 4 * i, b_words[i], 4);
+    ps2host::CodeChanged();
+    ps2host::Dispatch(c, at);
+    Check(g_overlay_ran == 2, "overlays: the same first bytes, the rest picks the loaded one");
+    for (int i = 0; i < 6; ++i) m.Write(at + 4 * i, a_words[i], 4);
+    ps2host::CodeChanged();
+    ps2host::Dispatch(c, at);
+    Check(g_overlay_ran == 1, "overlays: the same first bytes, another loaded over it: its function runs");
+    ps2host::RegisterOverlays(nullptr, 0);
+}
+
+// Code at an overlay's address that is no overlay's (PES 5's boot code) runs
+// the game's own translation of it, made from a run's RAM.
+void CodeNoOverlaysRunsTheGamesOwn() {
+    constexpr u32 at = 0x00500000u;
+    static const ps2host::FunctionEntry a[] = {{at, OverlayA, "a", 16u}};
+    static const u32 a_checks[] = {0x11111111u, 0x22222222u, 0x33333333u, 0x44444444u};
+    static const ps2host::OverlayEntry overlays[] = {{"a", at, at + 0x100u, a, 1, a_checks}};
+    static const ps2host::FunctionEntry own[] = {{at, OverlayB, "boot code", 8u}};
+    static const u32 words[] = {0x27BDFFF0u, 0x03E00008u};
+    static const ps2host::CodeCheck checks[] = {{at, 8u, words}};
+    ps2host::RegisterOverlays(overlays, 1);
+    ps2host::RegisterFunctions(own, std::size(own));
+    ps2host::RegisterCodeChecks(checks, std::size(checks));
+    ps2host::Memory& m = ps2host::GuestMemory();
+    lifted::Context c{};
+    m.Write(at, words[0], 4);
+    m.Write(at + 4, words[1], 4);
+    ps2host::CodeChanged();
+    g_overlay_ran = 0;
+    ps2host::Dispatch(c, at);
+    Check(g_overlay_ran == 2, "overlays: code no overlay's runs the game's own translation");
+    for (int i = 0; i < 4; ++i) m.Write(at + 4 * i, a_checks[i], 4);
+    ps2host::CodeChanged();
+    ps2host::Dispatch(c, at);
+    Check(g_overlay_ran == 1, "overlays: the overlay loaded over it runs its own function");
+    ps2host::RegisterCodeChecks(nullptr, 0);
+    ps2host::RegisterFunctions(nullptr, 0);
+    ps2host::RegisterOverlays(nullptr, 0);
+}
+
 void CopiedCodeMustBeInstructionAligned() {
     constexpr u32 source = 0x00630000u, aligned = 0x00631000u, unaligned = 0x00632001u;
     static const ps2host::FunctionEntry functions[] = {{source, OverlayA, "copy source", 8u}};
@@ -2397,6 +2456,8 @@ int main() {
     HudAnchorsAndPlaces();
     LibnetSendsDatagrams();
     OverlaysRunWhatIsLoaded();
+    OverlaysTellApartWhatBeginsAlike();
+    CodeNoOverlaysRunsTheGamesOwn();
     CopiedCodeMustBeInstructionAligned();
     CodeFromRamRunsOnlyOnItsBytes();
     SharedEpiloguesRejoinTheirOlderCaller();

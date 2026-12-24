@@ -74,6 +74,17 @@ class TestRuntimeCopies(unittest.TestCase):
                          [(bytes(ram[run:run + 4 * len(words)]), run)])
         self.assertEqual(port.runtime_direct_sections(bytes(ram), [(run, run)], [(run, run + 0x40)]), [])
 
+    def test_a_function_another_overlay_begins_alike_is_checked_whole(self):
+        """The host's first 16 bytes cannot tell apart two overlays' functions that begin alike."""
+        head = b"\x01" * 16
+        own = (0x00500000, b"\0" * 0x20 + head + b"\x02" * 16)
+        alike = (0x00500000, b"\0" * 0x20 + head + b"\x03" * 16)
+        other = (0x00500000, b"\0" * 0x20 + b"\x04" * 32)
+        self.assertTrue(port.needs_whole_check(own, [other, alike], 0x00500020, 32))
+        self.assertFalse(port.needs_whole_check(own, [other], 0x00500020, 32))
+        self.assertFalse(port.needs_whole_check(own, [alike], 0x00500020, 16))     # 16 bytes: all of it
+        self.assertFalse(port.needs_whole_check(own, [(0x00500030, head * 2)], 0x00500020, 32))
+
     def test_a_function_is_translated_from_its_own_capture_first(self):
         """Another overlay's function can cover the address with other code."""
         other = (b"\x01" * 0x40, 0x00800000)

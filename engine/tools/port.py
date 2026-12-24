@@ -125,7 +125,28 @@ def dispatch_source(addresses, names: dict, untranslated=(), sizes=None, discove
     return "\n".join(lines)
 
 
-def overlays_source(game, out: str, pairs=()) -> str:
+def own_image(part) -> tuple:
+    """(load address, image) of an overlay, as its game.json describes it."""
+    with open(os.path.join(part.directory, "game.json"), encoding="utf-8") as handle:
+        described = json.load(handle)["overlay"]
+    with open(part.path(described["image"]), "rb") as handle:
+        return int(described["address"], 0), handle.read()
+
+
+def needs_whole_check(own, others, address: int, size: int) -> bool:
+    """Whether the host must compare all of the function at `address` of the
+    overlay `own` - (load address, image) - to tell it is the one in memory:
+    another overlay's image in `others` has its first 16 bytes there too."""
+    if size <= 16:
+        return False            # the host's 16 bytes are all of it
+    start, image = own
+    head = image[address - start:address - start + 16]
+    return any(low <= address and address - low + 16 <= len(other)
+               and other[address - low:address - low + 16] == head
+               for low, other in others)
+
+
+def overlays_source(game, out: str, pairs=(), seen=None) -> str:
     """The overlays' dispatch tables (ps2host::OverlayEntry), and in `out` a source
     for each of their translated files - which stay where lift.py wrote them, in
     the overlay's own src/lifted. Overlays loaded at the same address have
@@ -136,19 +157,27 @@ def overlays_source(game, out: str, pairs=()) -> str:
     Code a run found in an overlay's range (`pairs`, from discovered.txt) is
     translated from each overlay whose code covers it - the run cannot say
     which was loaded - and added to its table; the check bytes pick the one in
-    memory. NOT VERIFIED, as the executable's found code."""
+    memory. With `seen` ({address: the bytes a run saw there}), only from the
+    overlays whose code that is. NOT VERIFIED, as the executable's found code.
+    A function whose first 16 bytes another overlay has at its address too is
+    checked whole."""
     lines = ['#include "ps2host/host.h"', ""]
     entries, wrappers = [], set()
-    for relative in game.overlays:
-        part = game_config.load(game.path(relative))
+    parts = [game_config.load(game.path(relative)) for relative in game.overlays]
+    images = [own_image(part) for part in parts]
+    for relative, part, own in zip(game.overlays, parts, images):
+        others = [other for other in images if other is not own]
         space = overlay.namespace(part.directory)
         translated = part.path(os.path.join(os.path.dirname(part.generated), "lifted"))
         if not os.path.isdir(translated):
             print("  overlay %s: no translated sources in %s (lift.py --emit)" % (relative, translated))
             continue
         lifted_here = set(translated_functions(translated))
+        # A run saw other code there (`seen`: the bytes there) when it is another
+        # overlay's at the same address, or code read with none (PES 5's boot code).
         mine = {(run, source) for run, source in pairs if source == run and run not in lifted_here
-                and overlay.in_code(part.code_ranges, run)}
+                and overlay.in_code(part.code_ranges, run)
+                and (seen is None or seen.get(run, b"")[:16] == own[1][run - own[0]:run - own[0] + 16])}
         found = discovered_functions(part, "", mine) if mine else {}
         if found:
             wrapper = "%s_discovered.cpp" % space
@@ -186,10 +215,21 @@ def overlays_source(game, out: str, pairs=()) -> str:
             words = struct.unpack_from("<4I", image.ljust(a - section.addr + 16, b"\0"), a - section.addr)
             lines.append("    " + ", ".join("0x%08Xu" % w for w in words) + ",")
         lines += ["};", ""]
+        size_of = {a: (sizes.get(a) or (found[a][2] if a in found else 0)) // 4 * 4 for a in addresses}
+        whole = [a for a in addresses if needs_whole_check(own, others, a, size_of[a])]
+        for a in whole:
+            words = struct.unpack_from("<%dI" % (size_of[a] // 4), image, a - section.addr)
+            lines.append("static const u32 k_%s_whole_%08X[] = {%s};"
+                         % (space, a, ", ".join("0x%08Xu" % w for w in words)))
+        if whole:
+            lines.append("static const ps2host::CodeCheck k_%s_whole[] = {" % space)
+            lines += ["    {0x%08Xu, %du, k_%s_whole_%08X}," % (a, size_of[a], space, a) for a in whole]
+            lines += ["};", ""]
         low = min(r[0] for r in part.code_ranges) if part.code_ranges else section.addr
         high = max(r[1] for r in part.code_ranges) if part.code_ranges else section.addr + len(image)
-        entries.append('    {"%s", 0x%08Xu, 0x%08Xu, k_%s, %d, k_%s_checks},'
-                       % (label, low, high, space, len(addresses), space))
+        entries.append('    {"%s", 0x%08Xu, 0x%08Xu, k_%s, %d, k_%s_checks, %s, %d},'
+                       % (label, low, high, space, len(addresses), space,
+                          "k_%s_whole" % space if whole else "nullptr", len(whole)))
         print("overlay %s: %d translated functions, %d found at run time"
               % (label, len(addresses) - len(found), len(found)))
     for stale in os.listdir(out):
@@ -587,11 +627,14 @@ def generate(game) -> str:
     discovered_path = game.path(os.path.join(game.build, "port", "discovered.txt"))
     pairs = discovered_pairs(discovered_path)
     observed = {run for run, _source in pairs}
-    # Code found in an overlay's range is the overlay's to translate.
+    # Code found in an overlay's range is translated from each overlay that
+    # covers it, and from the run's RAM for the game's own table as well: the
+    # host runs that one where the code in memory is no overlay's (PES 5's boot
+    # code, read over its overlays' addresses with its own pack).
     ranges = [r for relative in game.overlays
               for r in game_config.load(game.path(relative)).code_ranges]
     in_overlay = {p for p in pairs if p[0] == p[1] and any(lo <= p[0] < hi for lo, hi in ranges)}
-    discovered = discovered_functions(game, "", pairs - in_overlay)
+    discovered = discovered_functions(game, "", pairs)
     recent = [run for run, _source in discovered_pairs_in_order(discovered_path)][-_DIRECT_PREFETCH_RECENT:]
     excluded = set(addresses) | observed
     selected_prefetch = direct_call_targets(game, recent, excluded)
@@ -687,7 +730,8 @@ def generate(game) -> str:
     _write_if_changed(path, text)
     # Named so that the overlays' own sources (overlay_*.cpp) never take it for one.
     _write_if_changed(os.path.join(out, "dispatch_overlays.cpp"),
-                      overlays_source(game, out, in_overlay))
+                      overlays_source(game, out, in_overlay,
+                                      {run: value[3] for run, value in discovered.items()}))
     print("dispatch table: %d translated functions, %d found at run time, %d without a "
           "translation" % (len(addresses), len(discovered), len(untranslated)))
     # The microprograms runs recorded (--vu-record), compiled ahead of time.
