@@ -224,3 +224,40 @@ load other code. Run with those screens'
 translations, the decoder returned to address 1 (0x008B3908's epilogue pops
 another frame). See "Translations kept by hand" for the byte check that now
 stops such a call.
+
+## To the kick-off
+
+The discovery cycles' run goes on from the main menu: × on MATCH (frame 4500)
+and on Exhibition (4700), left at 4900 (the controller to the home side), then ×
+at 5000 and every 200 frames to 8000 (Austria against Austria, kits, settings,
+"Match start" near 6400).
+
+After "Match start", 0x00141AB0 reads VU0's clip flag (cfc2 of vi18 after
+VCLIPw). lift.py refused it as a flag register it does not model. vu0.py and
+vu0.cpp now compute the flag as PCSX2 does: each VCLIPw shifts it six bits left
+and sets the judgements of x, y and z against |w|, kept to 24 bits (5ac77df).
+
+Cycles 547-552 then found 7 functions, and the run reached frame 10000 without a
+stop. The players walked out, but from about frame 7540 the picture stood still
+while the game kept drawing. The game reads its displayed picture back from the
+GS a row at a time and makes the cross-fade to the kick-off from it
+(sceGsExecStoreImage, 0x00101638: 512 rows of 512 PSMCT16S pixels from fbp
+0x80). For each row it:
+
+1. masks PATH3 in the row's VIF1 packet;
+2. takes the row with a VIF1 transfer to memory (CHCR 0x100: DIR clear);
+3. unmasks PATH3 by storing MSKPATH3 0 to VIF1's FIFO (the quadword at
+   0x00344540).
+
+The host walked the transfer to memory as VIFcodes. Those 64 quadwords of stale
+memory, mostly UNPACKs, took the MSKPATH3 0 as their data. PATH3 stayed masked,
+so the frame's copy to the display buffer was held from then on: a PATH3 packet
+of 16 sprites. `--gs-trace-frame` shows this as "N PATH3 words held", growing by
+524 a frame. Now the GS reads the rectangle out at TRXDIR 1, and the transfer to
+memory copies it to MADR (97e1f5c). The cross-fade shows, and the kick-off
+follows near frame 8000.
+
+On the cycles' road the match then runs to 04:53 of the first half at frame
+10000, without a stop. The run calls the same 7,184 functions in the same order
+as cycle 552: the freeze hid only the picture. More cycles need a longer road
+(half time, the pause menu, other modes).
