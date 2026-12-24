@@ -5,6 +5,34 @@ What the binary revealed, as it is learned - the compiler (the ELF's
 regions, and then each subsystem the port had to understand (its menus, its
 camera, its streaming, ...), with the addresses and how they were found.
 
+## The executable, translated whole
+
+Until 2026-12-24 the port translated only what a run had reached. A run
+stopped at the first function without a translation. The next generate()
+lifted that function from the executable, with the direct calls of recently
+reached code (one hop, at most 36). So each discovery cycle got a few
+functions further, and every cycle booted the game and played the intro
+movie again. In cycles 435 to 514, 128 of the 131 functions found were
+already in the analysis' database: `lift.py --emit` had never run on the whole
+of it.
+
+Now it has: `lift.py --game games/pes5 --emit --jobs 2` (one hour) lifted 9,788
+of the 9,797 functions and checked 8,750 against the original (78% of the
+code). 1,033 are emitted marked NOT VERIFIED (most are untestable: the
+original leaves the program or loops for ever in the test memory). Nine are
+refused: VU0 flag registers, vlqi/vsqi, tlbwi, a branch in a delay slot.
+lift.py leaves out the 23 that `src/lifted/manual_*.cpp` translate by hand.
+2,432 functions were translated by both. 135 differ in text, from where one
+function ends and the next begins, or from VU0 macro runs. The order of first
+calls kept every function of the run before. 10 of 2,722 neighbours
+changed places.
+
+The build takes 225 s and pes5.exe grows from 6.7 to 18 MB. The same test then
+runs to frame 4800 without a stop, through 2,805 functions. From frame 3550 the
+title screen shows "PRESS ANY BUTTON". Before, runs stopped about ten frames
+after the movie. Runs now stop only in code from RAM (overlays) and at the
+nine refused functions.
+
 ## Translations kept by hand
 
 Several overlays load different code at the same addresses (the front end's
