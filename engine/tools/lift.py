@@ -98,6 +98,18 @@ def _remove(path: str) -> None:
             time.sleep(0.5)
 
 
+def hand_translated(directory: str, prefix: str) -> set:
+    """Addresses of the functions defined in the directory's sources not named `prefix`*."""
+    found = set()
+    if os.path.isdir(directory):
+        for name in os.listdir(directory):
+            if name.endswith(".cpp") and not name.startswith(prefix):
+                with open(os.path.join(directory, name), encoding="utf-8") as handle:
+                    found.update(int(m, 16) for m in
+                                 re.findall(r"^void F_([0-9A-F]{8})\(", handle.read(), re.M))
+    return found
+
+
 def write_chunks(lifted: dict, directory: str, prefix: str, unverified=None,
                  names=None) -> list:
     """Write functions in files of CHUNK. A function in `unverified` is preceded by
@@ -535,6 +547,11 @@ def main(argv=None) -> int:
     names = naming.load(game.path(os.path.join(os.path.dirname(game.status), "names.csv")))
     if args.emit:
         out = game.path(os.path.join(os.path.dirname(game.generated), "lifted"))
+        # A function the game's other sources there translate by hand is theirs:
+        # lifted as well, it would be defined twice.
+        hand = hand_translated(out, "lifted")
+        chosen = {a: t for a, t in chosen.items() if a not in hand}
+        unverified = {a: r for a, r in unverified.items() if a not in hand}
         paths = write_chunks(chosen, out, "lifted", unverified, names)
         print("wrote %d files to %s (%d functions, %d not verified)"
               % (len(paths), out, len(chosen), len(unverified)))
