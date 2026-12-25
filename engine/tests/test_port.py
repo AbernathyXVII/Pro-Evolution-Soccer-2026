@@ -1,5 +1,7 @@
 """The port's generated dispatch table."""
+import json
 import os
+import struct
 import sys
 import tempfile
 import unittest
@@ -10,6 +12,7 @@ sys.path[:0] = [os.path.join(os.path.dirname(__file__), "..", "tools"),
                 os.path.join(os.path.dirname(__file__), "..")]
 
 import port  # noqa: E402
+from ps2decomp import game as game_config, overlay  # noqa: E402
 
 
 class TestDispatch(unittest.TestCase):
@@ -92,6 +95,41 @@ class TestRuntimeCopies(unittest.TestCase):
         self.assertEqual(port.covering_sections([other, own], 0x00800020), [own, other])
         self.assertEqual(port.covering_sections([other, own], 0x00800010), [other])
         self.assertEqual(port.covering_sections([other, own], 0x00800040), [])
+
+    def test_two_overlays_can_have_a_found_function_at_one_address(self):
+        """PES 5's training_challenge and mc_conv both have one at 0x008B1080, where they load."""
+        root, at = tempfile.mkdtemp(), 0x100200
+        os.makedirs(os.path.join(root, "extracted"))
+        section = SimpleNamespace(addr=0x100000)
+        base = SimpleNamespace(exec_sections=[section], section_data=lambda s: bytes(16), e_entry=0x100000,
+                               e_flags=0x20924001, segments=[SimpleNamespace(vaddr=0x100000, memsz=16)])
+        with open(os.path.join(root, "extracted", "GAME.ELF"), "wb") as handle:
+            handle.write(overlay.combine(base, []))
+        # addiu $v0, $zero, n; jr $ra; nop; nop
+        code = [struct.pack("<4I", 0x24020000 | n, 0x03E00008, 0, 0) for n in (1, 2, 3)]
+        for n, name in enumerate("abc"):
+            directory = os.path.join(root, "overlays", name)
+            os.makedirs(os.path.join(directory, "src", "lifted"))
+            os.makedirs(os.path.join(directory, "build"))
+            with open(os.path.join(root, "extracted", name + ".bin"), "wb") as handle:
+                handle.write(code[n])
+            with open(os.path.join(directory, "build", "functions.json"), "w") as handle:
+                json.dump({"functions": []}, handle)
+            with open(os.path.join(directory, "game.json"), "w") as handle:
+                json.dump({"name": name, "overlay": {
+                    "of": "../..", "image": "../../extracted/%s.bin" % name, "address": hex(at),
+                    "size": "0x10", "code": [[hex(at), hex(at + 16)]]}}, handle)
+        with open(os.path.join(root, "game.json"), "w") as handle:
+            json.dump({"name": "Base", "executable": "GAME.ELF", "layout": {"gp": "0x00100800"},
+                       "overlays": ["overlays/a", "overlays/b", "overlays/c"]}, handle)
+        game, out = game_config.load(root), os.path.join(root, "out")
+        os.makedirs(out)
+        port.cache_runtime_copy_sections(game, [(code[0], at), (code[1], at), (code[0], at)])
+        self.assertEqual(len(os.listdir(port.runtime_copy_cache(game))), 2)
+        seen = port.code_seen(game, {at: (at, "", 16, code[0])})
+        text = port.overlays_source(game, out, {(at, at)}, seen)
+        for name, found in (("a", True), ("b", True), ("c", False)):     # no run saw c's
+            self.assertEqual('overlay_%s::F_00100200' % name in text, found, name)
 
 
 class TestRunSettings(unittest.TestCase):

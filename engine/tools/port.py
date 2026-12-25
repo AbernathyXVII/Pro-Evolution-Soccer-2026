@@ -157,8 +157,8 @@ def overlays_source(game, out: str, pairs=(), seen=None) -> str:
     Code a run found in an overlay's range (`pairs`, from discovered.txt) is
     translated from each overlay whose code covers it - the run cannot say
     which was loaded - and added to its table; the check bytes pick the one in
-    memory. With `seen` ({address: the bytes a run saw there}), only from the
-    overlays whose code that is. NOT VERIFIED, as the executable's found code.
+    memory. With `seen` ({address: [the bytes runs saw there]}), only from the
+    overlays whose code is among them. NOT VERIFIED, as the executable's found code.
     A function whose first 16 bytes another overlay has at its address too is
     checked whole."""
     lines = ['#include "ps2host/host.h"', ""]
@@ -177,7 +177,8 @@ def overlays_source(game, out: str, pairs=(), seen=None) -> str:
         # overlay's at the same address, or code read with none (PES 5's boot code).
         mine = {(run, source) for run, source in pairs if source == run and run not in lifted_here
                 and overlay.in_code(part.code_ranges, run)
-                and (seen is None or seen.get(run, b"")[:16] == own[1][run - own[0]:run - own[0] + 16])}
+                and (seen is None or own[1][run - own[0]:run - own[0] + 16]
+                     in [code[:16] for code in seen.get(run, ())])}
         found = discovered_functions(part, "", mine) if mine else {}
         if found:
             wrapper = "%s_discovered.cpp" % space
@@ -337,7 +338,7 @@ def runtime_direct_sections(ram: bytes, pairs, static_ranges=()) -> list:
     return [(ram[start:end], start) for start, end in sorted(spans)]
 
 
-_RUNTIME_COPY_CACHE = re.compile(r"^([0-9A-F]{8})-([0-9A-F]{8})\.bin$")
+_RUNTIME_COPY_CACHE = re.compile(r"^([0-9A-F]{8})-([0-9A-F]{8})(?:_\d+)?\.bin$")
 
 
 def runtime_copy_cache(game) -> str:
@@ -391,23 +392,34 @@ def cached_runtime_copy_sections(game, pairs=()) -> list:
 
 
 def cache_runtime_copy_sections(game, sections) -> None:
-    """Keep each byte-for-byte copied module after its live snapshot is gone."""
+    """Keep each byte-for-byte copied module after its live snapshot is gone. Other
+    code at the same addresses goes beside it, in a file with a number."""
     if not sections:
         return
     directory = runtime_copy_cache(game)
     os.makedirs(directory, exist_ok=True)
     for data, start in sections:
-        path = os.path.join(directory, "%08X-%08X.bin" % (start, start + len(data)))
-        try:
+        name = "%08X-%08X" % (start, start + len(data))
+        path, number = os.path.join(directory, name + ".bin"), 1
+        while os.path.exists(path):
             with open(path, "rb") as handle:
                 if handle.read() == data:
-                    continue
-        except OSError:
-            pass
-        temporary = path + ".tmp"
-        with open(temporary, "wb") as handle:
-            handle.write(data)
-        os.replace(temporary, path)
+                    break
+            number += 1
+            path = os.path.join(directory, "%s_%d.bin" % (name, number))
+        else:
+            with open(path + ".tmp", "wb") as handle:
+                handle.write(data)
+            os.replace(path + ".tmp", path)
+
+
+def code_seen(game, discovered) -> dict:
+    """{address: [the bytes runs saw there]}. Two overlays can each have a function
+    at an address, and `discovered` (discovered_functions) keeps one of them."""
+    seen = {run: [found[3]] for run, found in discovered.items()}
+    for code, start in cached_runtime_copy_sections(game):
+        seen.setdefault(start, []).append(code)
+    return seen
 
 
 def diagnostic_runtime_copy_sections(game, pairs) -> list:
@@ -730,8 +742,7 @@ def generate(game) -> str:
     _write_if_changed(path, text)
     # Named so that the overlays' own sources (overlay_*.cpp) never take it for one.
     _write_if_changed(os.path.join(out, "dispatch_overlays.cpp"),
-                      overlays_source(game, out, in_overlay,
-                                      {run: value[3] for run, value in discovered.items()}))
+                      overlays_source(game, out, in_overlay, code_seen(game, discovered)))
     print("dispatch table: %d translated functions, %d found at run time, %d without a "
           "translation" % (len(addresses), len(discovered), len(untranslated)))
     # The microprograms runs recorded (--vu-record), compiled ahead of time.

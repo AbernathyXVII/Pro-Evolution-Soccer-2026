@@ -317,8 +317,8 @@ road does not. A picture now and then is all black. With one every 20 frames fro
 29500 on, each of those falls between two scenes: they are the game's own fades.
 
 The road's START at 29600 falls on a corner as it is taken, and the game ignores
-it. Not seen yet: MATCH's Memorial Match and quick starts, Training, Edit and
-Options; of Network, only the first page.
+it. Not seen yet: MATCH's Memorial Match and quick starts, Edit and Options; of
+Network, only the first pages.
 
 ## The pause menu
 
@@ -535,6 +535,66 @@ In one extra time a computer-played forward stood still with the ball, an oppone
 front of him, for more than twelve minutes of the match clock. Whether the console does
 the same is not known. The FPU's rules below are not the cause.
 
+## Training
+
+Seen on 2026-12-25: every entry of TRAINING, and all that its menus offer: Free Training
+with its pause menu, the 25 situations, the eight challenges on their five levels, every
+lesson of Beginner training and of Controls. One thing stopped, the dribbling challenge
+from its third level on: see "Function starts the analysis misses".
+
+A sixth road (25,800 frames, about two minutes) starts from an empty card and goes through
+all five. Cycles 561 and 562 ran it to its end: the same 7,626 functions in the same order,
+the same pictures, and the same memory at the end but for the times of the save files.
+
+| Frame | Input | What it does |
+|---|---|---|
+| 4500-4610 | down 4 times, × | TRAINING |
+| 4850-6050 | × 5 times | Free Training: controller, Austria, General Settings, on the pitch at 6640 |
+| 6800-7082 | right, ×, R1, square | a pass, a run and a shot |
+| 7400-8112 | START, down 4 times, ×, down twice, ×, ×, square | in the pause menu "Training menu", "Free kick": the ball placed, then the kick |
+| 8300-8580 | START, up, ×, up, × | "To Mode Select menu", "Yes" |
+| 8990-11570 | ×, down, ×, ... | Situation training: "Try different shots", "Long shot", scored |
+| 11900-17170 | ×, down twice, ×, ... | Challenge Training, New Game: "Free kick - shoot" cleared with 1326 points, then Save Data |
+| 17500-20530 | ×, down 3 times, ×, ... | Beginner training: "Score a goal!", the first lesson, scored |
+| 20860-23090 | ×, down 4 times, ×, ... | Controls: "Dribbling", its first two pages |
+| 23420-25340 | ×, down twice, ×, down, × | Challenge Training, Load Data: the second level is open |
+
+What the game does, seen on the way:
+
+- MODE SELECT always starts on Free Training. "Back to Mode Select Menu?" starts on No, and
+  its Yes goes to the main menu, on TRAINING.
+- Shoot, Free kick and the corners first ask where the ball goes. START does not open the
+  pause menu there.
+- The Master League's own team can train too: "Load Master League Data" is the last row of the
+  team lists, and the card's cursor starts on the first Master League save.
+- A challenge is cleared with 1000 points. That opens its next level, gives 10 PES and saves
+  the option file without asking. Seven of the eight first levels were cleared; ball possession
+  was not (750 points at best, with the ball kept for all of its 30 seconds). Above the first
+  level only defence's second was cleared; the others were played to a "FAILED". Clearing the
+  last level still missing, on a card changed for it, shows nothing more.
+- "First things first" is pages of text, turned with right, with two questions at its end;
+  both answers were given to both. The other lessons repeat their example until START. The
+  last subject is a match that ends at the first goal.
+- Controls has 27 lessons and 75 pages. A page waits for the buttons it shows, and after the
+  last one the lesson starts over.
+
+The challenge data is BESLES-53544PES5000, 36,864 bytes, in two blocks at 0x0 and 0x1400.
+Each has a 12-byte header: the length of its data, the sum of its 32-bit words, and its type.
+The second block's data goes to 0x01DC3C30: 40 bytes, one a level (challenge * 5 + level),
+1 when cleared, and at file 0x1448 the rankings, 8 * 5 * 10 records of 48 bytes.
+
+791 of training_common.ovl's 1,003 functions were called, 411 of training_challenge's 504,
+246 of training_situation's 356 and 24 of training_free's 35, or more: a run's log names an
+address once, with the module that is there at the first call. Only 21 of the others are
+called by a function that ran. Eight of those wait for 0x002626D0 to return 1 and two for a
+challenge of type 9, which none of the 40 levels is: the texts have a dribbling course of
+one's own and its editor, and no menu opens them. Four share their address with a function
+of another overlay, so the logs cannot tell. The last seven were not looked into.
+
+Random buttons in Beginner training once left for NETWORK. Coming back from it ("Return to
+mode select?", Yes) the screen stayed black: the last line of the log is "loadfile procedure 7
+is not implemented", with which the game stops a module of the IOP. Not followed.
+
 ## Where the FPU is not IEEE
 
 The engine took x / 0 for 0. The EE's FPU gives the largest magnitude, 0x7F7FFFFF,
@@ -583,8 +643,26 @@ and calls 0x0086A6C0 too. The five are in discovered.txt since 2026-12-25, with
 their bytes from the overlays' images put in `build/port/runtime-code` as a run
 would leave them. Nothing translated before them changed, and LEAGUE opens.
 
-Runs with random buttons (fixed seeds) from the pause menu, in a shoot-out and in
-the Master League found no other. All the runs together have called 15,318
+TRAINING showed a fourth kind (2026-12-25). An overlay's analysis also holds the executable,
+which calls the functions of every overlay that loads at the same address. So the calls meant
+for the others (title.ovl's, for one, from 0x00137C48 to 0x00138200) put 40 false starts in
+training_challenge.ovl. Such a start does no harm by itself: the function it cuts goes on
+with a tail call. But the true function after one was taken for a label inside it. A direct
+jump finds a label, a call through a pointer does not. 0x008B6BC0 was behind the false
+0x008B6BB8, and 0x008B6C60 behind 0x008B6C58, each the delay slot of the return before it.
+The table at 0x008D9F40 points to both: they move the obstacles of the dribbling challenge
+from the third level on, and the game stopped there.
+
+Then every code pointer, direct call and lui/addiu pair of the executable and of the overlays
+that can be in memory together was compared with the known starts, jump tables aside. Three
+more were missing, each called only from another overlay: 0x008B1080 in training_challenge
+(from training_common's 0x0086B0E8 and 0x00885E6C), 0x008B1080 and 0x008B2810 in mc_conv
+(from memorycard's 0x005DA5C8 and 0x005DA5D8). The five are in discovered.txt, and port.py
+now keeps two overlays' functions found at one address. https.ovl is the exception: 13,853 of
+its instructions are in no function, with data among them. Only NETWORK uses it.
+
+Runs with random buttons (fixed seeds) from the pause menu, in a shoot-out, in the Master
+League and in TRAINING found no other. All the runs together have called 17,669
 different functions, or more: a run's log names an address once, with the module that
 is there at the first call.
 
