@@ -161,11 +161,11 @@ game showed "Space Req'd" with Retry and Cancel. Answered, the game creates
 `BESLES-53544PES5OPT/` with `icon.sys` and a 1,250,304-byte option file, then
 shows the Konami and JFA logos.
 
-The option file it writes is all zeros. The buffer it sends (EE 0x00612040)
-is never filled, before or after the save. `icon.sys` names an icon file,
-`icon_view`, that is never written. Whether a first save should look like that
-is not known yet. Started again with that card, the game finds the folder and
-takes a path not yet translated (0x00217BC0).
+The option file it wrote then was all zeros, and `icon_view`, the icon file that
+`icon.sys` names, was never written. With all the code translated the first save
+is whole: an option file with data all through it, `icon.sys` and `icon_view`
+(60,306 bytes). After a match with one setting changed, the game saves the file
+again and 2 of its bytes differ. Loading it at the next start is not tried yet.
 
 ## Intro movie
 
@@ -259,5 +259,31 @@ follows near frame 8000.
 
 On the cycles' road the match then runs to 04:53 of the first half at frame
 10000, without a stop. The run calls the same 7,184 functions in the same order
-as cycle 552: the freeze hid only the picture. More cycles need a longer road
-(half time, the pause menu, other modes).
+as cycle 552: the freeze hid only the picture.
+
+## A whole match
+
+Since 2026-12-25 the road plays the whole match and comes back to the main menu
+(39,000 frames, about 24 minutes a run). × still goes every 200 frames, to 18800
+and then from 19800 to 27600; the rest of it:
+
+| Frame | Input | What it does |
+|---|---|---|
+| 6200-6320 | down 8 times, left | "Match Time" from 10 minutes to 5: the clock runs 18 times real time |
+| 6400, 6600, 6800 | × | cursor back to the top, formation screen, "Match start" |
+| 19400 | START | ends the first half's highlights, which loop, and opens "Half Time" |
+| 19800 | × | "Begin the second half" |
+| 35000 | START | ends the second half's highlights and opens "To Extra Time" (0-0) |
+| 35200-35400 | down 4 times, × | "To Mode Select menu" |
+| 35700, 35900 | up, × | "Yes" |
+
+Cycle 553 stopped in the second half and translated 0x0027F370 and 0x001BFF14.
+Cycles 554 and 555 ran to the end of the road: 8,868 functions and no stop. The
+first 8 minutes of extra time (× on "To Extra Time") use no function that this
+road does not. A picture now and then is all black. With one every 20 frames from
+29500 on, each of those falls between two scenes: they are the game's own fades.
+
+START opens the pause menu in play (tried at 9500, on a throw-in) with 34 more
+functions, all translated; its entries are not opened yet. The road's START at
+29600 falls on a corner, and the game ignores it. Not seen yet either: penalties
+and the other modes.
