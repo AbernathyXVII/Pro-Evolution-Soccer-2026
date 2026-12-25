@@ -165,7 +165,16 @@ The option file it wrote then was all zeros, and `icon_view`, the icon file that
 `icon.sys` names, was never written. With all the code translated the first save
 is whole: an option file with data all through it, `icon.sys` and `icon_view`
 (60,306 bytes). After a match with one setting changed, the game saves the file
-again and 2 of its bytes differ. Loading it at the next start is not tried yet.
+again and 2 of its bytes differ: the setting, and a sum of the file's words at
+0x1410.
+
+At the next start the game reads the whole file, shows "Option file loaded" and
+skips the user name. The match then has the match time (5 minutes) and the camera
+(Wide) set before. The radar's colour is back to its default: the pause menu
+changes it for that match only, and it never reaches the file.
+
+On the PC the card is a folder of plain files: `save/` beside the executable,
+unless `save_directory` in pc_settings.ini names another place.
 
 ## Intro movie
 

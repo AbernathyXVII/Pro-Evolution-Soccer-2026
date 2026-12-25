@@ -48,7 +48,7 @@ Files beside the executable
 ---------------------------
 
   pc_settings.ini   your settings, and where your disc image is
-  memcard\          your memory card: the game's saves
+  save\             the game's saves: bring it along to a new version
   *.log             what the last run did (useful in a bug report)
 
 

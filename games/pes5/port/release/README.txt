@@ -28,8 +28,8 @@ What you need
 Getting started
 ---------------
 
-1. Unzip this folder somewhere you can write to (not Program Files). By
-   default, the game keeps its saves in your Windows Saved Games folder.
+1. Unzip this folder somewhere you can write to (not Program Files): the
+   game keeps its saves and settings beside the executable.
 2. Run the executable. The first time, it asks for your disc image and
    checks that it is the right disc.
 
@@ -44,12 +44,12 @@ the D-pad, X Cross, C Circle, Z Square, V Triangle, Enter Start, Backspace
 Select, Q / E L1 / R1, 1 / 3 L2 / R2.
 
 
-Files and saved data
---------------------
+Files beside the executable
+---------------------------
 
-  pc_settings.ini                         your bootstrap settings and disc image
-  %USERPROFILE%\Saved Games\PES 5\save\     the game's ordinary local saved data
-  *.log                                   what the last run did (useful in a bug report)
+  pc_settings.ini   your settings, and where your disc image is
+  save\             the game's saves: bring it along to a new version
+  *.log             what the last run did (useful in a bug report)
 
 
 Known issues
