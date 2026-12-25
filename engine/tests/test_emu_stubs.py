@@ -89,6 +89,18 @@ class TestInstructions(unittest.TestCase):
         m = machine([0x460C0084, JR_RA, 0x44021000])
         self.assertEqual(m.call(BASE, (0,) * 8 + (bits(4.0),)) & 0xFFFFFFFF, bits(2.0))
 
+    def test_the_fpu_where_it_is_not_ieee(self):
+        """The answers of PCSX2's FPU.cpp."""
+        one, largest = bits(1.0), 0x7F7FFFFF
+        for funct, a, b, expected in (
+                (0x03, one, 0, largest), (0x03, one, 0x80000000, largest | 0x80000000), (0x03, 0, 0, largest),  # div.s
+                (0x00, 0x7FC00000, one, largest), (0x00, 0xFFFFFFFF, one, largest | 0x80000000),    # add.s
+                (0x04, 0, bits(-4.0), bits(2.0)),                                                   # sqrt.s (of ft)
+                (0x06, 0xFFFFFFFF, 0, 0xFFFFFFFF), (0x07, 1, 0, 0x80000001), (0x05, 0xFFC00000, 0, 0x7FC00000)):
+            # op.s $f2, $f12, $f13 ; jr $ra ; mfc1 $v0, $f2     (mov.s, neg.s and abs.s on the bits)
+            m = machine([0x460D6080 | funct, JR_RA, 0x44021000])
+            self.assertEqual(m.call(BASE, (0,) * 8 + (a, b)) & 0xFFFFFFFF, expected, "%#x %#x %#x" % (funct, a, b))
+
     UNALIGNED = 0x01800001          # one past an aligned address holding 00 11 22 ...
 
     def _unaligned_machine(self, words):

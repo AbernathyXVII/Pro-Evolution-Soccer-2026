@@ -20,6 +20,7 @@ derivation at all.
 from __future__ import annotations
 
 import dataclasses
+import math
 import struct
 
 from .r5900 import DISASM
@@ -609,6 +610,8 @@ class Compare(Expr):
 # themselves rather than smeared across the whole tree.
 
 def _bits_to_float(bits: int) -> float:
+    if (bits & 0x7F800000) == 0x7F800000:      # no NaN, no infinity: the largest magnitude
+        bits = (bits & 0x80000000) | 0x7F7FFFFF
     return struct.unpack("<f", struct.pack("<I", bits & MASK32))[0]
 
 
@@ -643,9 +646,9 @@ def _float_operand(expr: "Expr") -> str:
     if not isinstance(expr, Const):
         return expr.render()
     bits = expr.value & MASK32
-    value = _bits_to_float(bits)
-    if value != value or value in (float("inf"), float("-inf")):
+    if (bits & 0x7F800000) == 0x7F800000:
         return "0x%08X" % bits
+    value = _bits_to_float(bits)
     for digits in range(1, 10):
         text = "%.*g" % (digits, value)
         if struct.unpack("<I", struct.pack("<f", float(text)))[0] == bits:
@@ -685,25 +688,24 @@ class FloatOp(Expr):
         return "%s(%s, %s)" % (name, _float_operand(self.left), _float_operand(self.right))
 
     def evaluate(self, args, read) -> int:
-        a = _bits_to_float(self.left.evaluate(args, read))
+        bits = self.left.evaluate(args, read) & MASK32
+        a = _bits_to_float(bits)
         if self.third is not None:
             product = (_bits_to_float(self.right.evaluate(args, read))
                        * _bits_to_float(self.third.evaluate(args, read)))
             return _float_to_bits(a + product if self.op == "madd" else a - product)
         if self.right is None:
-            result = {
-                "neg": lambda x: -x,
-                "abs": abs,
-                "mov": lambda x: x,
-                "sqrt": lambda x: x ** 0.5 if x >= 0 else 0.0,
-            }[self.op](a)
-            return _float_to_bits(result)
+            return {
+                "neg": bits ^ 0x80000000,
+                "abs": bits & 0x7FFFFFFF,
+                "mov": bits,
+                "sqrt": _float_to_bits(abs(a) ** 0.5),
+            }[self.op]
         b = _bits_to_float(self.right.evaluate(args, read))
         if self.op == "div":
-            # The FPU flags division by zero rather than trapping; the interpreter
-            # yields zero, and the two must agree or every such function would
-            # register as a disagreement.
-            result = 0.0 if b == 0.0 else a / b
+            # The FPU flags division by zero rather than trapping: the largest
+            # magnitude, the signs combined, as the interpreter has it.
+            result = math.copysign(FLOAT_MAX, a) * math.copysign(1.0, b) if b == 0.0 else a / b
         else:
             result = {
                 "add": lambda x, y: x + y,

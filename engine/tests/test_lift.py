@@ -24,6 +24,7 @@ NOP = 0
 ZERO, AT, V0, V1, A0, A1, A2, A3 = 0, 1, 2, 3, 4, 5, 6, 7
 T0, T1, T2, T3, T4, T5, T6, T7, S0, T8, SP, RA = 8, 9, 10, 11, 12, 13, 14, 15, 16, 24, 29, 31
 T9 = 25
+FLOAT_EDGES = (0, 0x80000000, 1, 0x3F800000, 0xC0800000, 0x7F7FFFFF, 0x7F800000, 0xFF800000, 0x7FC00000, 0xFFFFFFFF)
 
 
 def r_type(funct, rs=0, rt=0, rd=0, sa=0, op=0):
@@ -142,6 +143,13 @@ def programs():
         (0x11 << 26) | (8 << 21) | (1 << 16) | 3,                   # bc1t +3
         NOP, mfc1(V0, 2),
         mfc1(V1, 7), JR_RA, mfc1(T0, 6),
+    ])
+    add("float_edges", [
+        mtc1(A0, 0), mtc1(A1, 1),
+        cop1(0x03, 2, 0, 1), cop1(0x00, 3, 0, 1), cop1(0x04, 4, 0, 1),  # div.s, add.s, sqrt.s $f4, $f1
+        cop1(0x06, 5, 0, 0), cop1(0x07, 6, 0, 0), cop1(0x05, 7, 0, 0),  # mov.s, neg.s, abs.s
+        cop1(0x18, 0, 0, 1), cop1(0x1C, 8, 0, 1),                   # adda.s, madd.s
+        JR_RA, cop1(0x34, 0, 0, 1),                                 # c.lt.s $f0, $f1
     ])
     add("fpu_control", [
         mtc1(A0, 0), mtc1(A1, 1),
@@ -277,6 +285,8 @@ class TestLift(unittest.TestCase):
                 args[:4] = [struct.unpack("<Q", struct.pack("<2f", rng.uniform(-50, 50),
                                                             rng.uniform(-50, 50)))[0]
                             for _ in range(4)]
+            if name == "float_edges":
+                args[:2] = [rng.choice(FLOAT_EDGES) for _ in range(2)]
             floats = [struct.unpack("<I", struct.pack("<f", rng.uniform(-100, 100)))[0]
                       for _ in range(8)]
             m = self.machine
@@ -320,6 +330,9 @@ class TestLift(unittest.TestCase):
 
     def test_float(self):
         self.check("float")
+
+    def test_float_where_the_fpu_is_not_ieee(self):
+        self.check("float_edges", cases=400)
 
     def test_fpu_control_registers(self):
         self.check("fpu_control")

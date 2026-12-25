@@ -6,9 +6,12 @@
  * IEEE-754 and a port that uses the host's arithmetic directly will drift:
  *
  *  - There are no infinities or NaNs. A result too large to represent saturates
- *    to the largest finite magnitude (bit pattern 0x7F7FFFFF), and a NaN - which
- *    can only enter as a bit pattern loaded from memory - becomes zero.
- *  - Division by zero does not trap and yields zero.
+ *    to the largest finite magnitude (bit pattern 0x7F7FFFFF), and an operand
+ *    with their exponent - which can only come from memory - reads as that.
+ *  - Division by zero does not trap: it yields that same magnitude, with the
+ *    operands' signs combined. A negative's square root is its magnitude's.
+ *  - mov.s, neg.s and abs.s work on the bits, and round or flush nothing.
+ *    (All as in PCSX2's FPU.cpp.)
  *
  * These definitions are the reference: they reproduce the R5900 interpreter in
  * tools/ps2decomp/emu.py exactly, and the compiled-code check (tools/ps2decomp/cppcheck.py)
@@ -43,6 +46,7 @@ const bool kNearest = std::getenv("PS2RT_EE_ROUND_NEAREST") != nullptr;
 
 float FromBits(u32 bits) {
     if (!kNearest && (bits & 0x7F800000u) == 0) bits &= 0x80000000u;     // a denormal operand is zero
+    if ((bits & 0x7F800000u) == 0x7F800000u) bits = (bits & 0x80000000u) | 0x7F7FFFFFu;
     float value;
     std::memcpy(&value, &bits, sizeof value);
     return value;
@@ -86,7 +90,7 @@ u32 FloatMulSub(u32 acc, u32 a, u32 b) {
 u32 FloatDiv(u32 a, u32 b) {
     const double divisor = FromBits(b);
     if (divisor == 0.0) {
-        return ToBits(0.0);
+        return ((a ^ b) & 0x80000000u) | 0x7F7FFFFFu;
     }
     return ToBits(double(FromBits(a)) / divisor);
 }
@@ -103,18 +107,10 @@ u32 FloatMax(u32 a, u32 b) {
     return ToBits(y > x ? y : x);
 }
 
-u32 FloatNeg(u32 a) { return ToBits(-double(FromBits(a))); }
-u32 FloatAbs(u32 a) { return ToBits(std::fabs(double(FromBits(a)))); }
-
-/* The square root of a negative number - and of -0.0 - is zero here. */
-u32 FloatSqrt(u32 a) {
-    const double x = FromBits(a);
-    return ToBits(x > 0.0 ? std::sqrt(x) : 0.0);
-}
-
-/* `mov.s` as the interpreter runs it: the value passes through the FPU, so a NaN
-   pattern comes out as zero rather than being copied bit for bit. */
-u32 FloatMove(u32 a) { return ToBits(FromBits(a)); }
+u32 FloatNeg(u32 a) { return a ^ 0x80000000u; }
+u32 FloatAbs(u32 a) { return a & 0x7FFFFFFFu; }
+u32 FloatSqrt(u32 a) { return ToBits(std::sqrt(std::fabs(double(FromBits(a))))); }
+u32 FloatMove(u32 a) { return a; }
 
 u32 FloatFromInt(u32 bits_as_int) {
     return ToBits(static_cast<double>(static_cast<s32>(bits_as_int)));

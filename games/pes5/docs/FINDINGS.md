@@ -450,6 +450,21 @@ Random buttons (fixed seeds) went through the menu's screens in both seasons and
 the summer, and through New Game with the default players, with Match Mode's and with
 a team of our own (name, strips, supporters' colours, players).
 
+## Where the FPU is not IEEE
+
+The engine took x / 0 for 0. The EE's FPU gives the largest magnitude, 0x7F7FFFFF,
+with the operands' signs, and 0 / 0 does the same. It has no NaN and no infinity: an
+exponent of 0xFF reads as that magnitude too. A square root of a negative number is
+that of its magnitude, and mov.s, neg.s and abs.s change bits without looking at the
+number. Until 2026-12-25 the runtime, the interpreter that checks each translation
+(emu.py) and symexec.py had the same mistakes, so the checks agreed with them. The
+vector units already did it right.
+
+The game does divide by zero: 11 to 16 times in a match, always in game.ovl's
+0x00A6BA60. Two additions of a value never written, in 0x0018DCE0 (the stadium's
+particles), read an exponent of 0xFF. The two rules draw the same: 412 pictures of
+two whole matches, every one equal.
+
 ## VU1's programs, compiled ahead
 
 The 3D of PES 5 comes from 43 VU1 programs (3,083 instruction pairs). They were

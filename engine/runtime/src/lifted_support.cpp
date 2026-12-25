@@ -60,7 +60,7 @@ void Divide(u64& hi, u64& lo, u64 a, u64 b, bool is_signed) {
 u32 FloatMulAdd(u32 acc, u32 a, u32 b, bool subtract) {
     // Operands as the FPU reads them (a denormal is zero), the result as every
     // FPU result is narrowed (eefpu.cpp).
-    const auto operand = [](u32 bits) { return double(generated::FloatValue(generated::FloatMove(bits))); };
+    const auto operand = [](u32 bits) { return double(generated::FloatValue(bits)); };
     const double x = operand(acc);
     const double product = operand(a) * operand(b);
     return generated::FloatNarrow(subtract ? x - product : x + product);

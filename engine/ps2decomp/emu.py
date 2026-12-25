@@ -843,6 +843,8 @@ def _fp_bits(value: float) -> int:
 
 
 def _fp_from_bits(bits: int) -> float:
+    if (bits & 0x7F800000) == 0x7F800000:      # no NaN, no infinity: the largest magnitude
+        bits = (bits & 0x80000000) | 0x7F7FFFFF
     return struct.unpack("<f", struct.pack("<I", bits & MASK32))[0]
 
 
@@ -918,7 +920,7 @@ def _fp_arith(fn):
 
 def _fp_unary(fn):
     def run(m: Machine, ins) -> None:
-        m.fpr[_fd(ins)] = _fp_bits(_f32(fn(_fp_from_bits(m.fpr[_fs(ins)]))))
+        m.fpr[_fd(ins)] = fn(m.fpr[_fs(ins)] & MASK32)      # on the bits: nothing is rounded
     return run
 
 
@@ -933,9 +935,9 @@ def _fp_compare(fn):
 def _op_sqrt_s(m: Machine, ins) -> None:
     """`sqrt.s fd, ft`: unlike the other unary operations, the operand is in the ft
     field (fs is zero). Reading fs took the root of $f0 instead, and the symbolic
-    model made the same mistake, so the two agreed and verified it."""
-    a = _fp_from_bits(m.fpr[_ft(ins)])
-    m.fpr[_fd(ins)] = _fp_bits(_f32(a ** 0.5 if a >= 0 else 0.0))
+    model made the same mistake, so the two agreed and verified it. A negative's
+    root is its magnitude's."""
+    m.fpr[_fd(ins)] = _fp_bits(_f32(abs(_fp_from_bits(m.fpr[_ft(ins)])) ** 0.5))
 
 
 def float_to_word(bits: int) -> int:
@@ -962,8 +964,8 @@ def _op_cvt_s_w(m: Machine, ins) -> None:
 def _op_div_s(m: Machine, ins) -> None:
     divisor = _fp_from_bits(m.fpr[_ft(ins)])
     if divisor == 0.0:
-        # The FPU flags this rather than trapping, so yield zero instead of raising.
-        m.fpr[_fd(ins)] = _fp_bits(0.0)
+        # The FPU flags this rather than trapping: the largest magnitude, the signs combined.
+        m.fpr[_fd(ins)] = ((m.fpr[_fs(ins)] ^ m.fpr[_ft(ins)]) & 0x80000000) | 0x7F7FFFFF
         return
     m.fpr[_fd(ins)] = _fp_bits(_f32(_fp_from_bits(m.fpr[_fs(ins)]) / divisor))
 
@@ -1319,8 +1321,8 @@ _HANDLERS = {
     "max.s": _fp_arith(max),
     "min.s": _fp_arith(min),
     "mov.s": _fp_unary(lambda a: a),
-    "neg.s": _fp_unary(lambda a: -a),
-    "abs.s": _fp_unary(abs),
+    "neg.s": _fp_unary(lambda a: a ^ 0x80000000),
+    "abs.s": _fp_unary(lambda a: a & 0x7FFFFFFF),
     "sqrt.s": _op_sqrt_s,
     "cvt.w.s": _op_cvt_w_s,
     "cvt.s.w": _op_cvt_s_w,

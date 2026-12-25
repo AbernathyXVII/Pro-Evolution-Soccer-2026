@@ -474,10 +474,14 @@ class TestFloatModelling(unittest.TestCase):
         self.assertEqual(self.to_float(result.evaluate((0, 0, 0, 0), self._read)),
                          -FLOAT_MAX)
 
-    def test_division_by_zero_yields_zero(self):
-        """The FPU flags this rather than trapping."""
-        result = self.FloatOp("div", Const(self.to_bits(1.0)), Const(self.to_bits(0.0)))
-        self.assertEqual(self.to_float(result.evaluate((0, 0, 0, 0), self._read)), 0.0)
+    def test_where_the_fpu_is_not_ieee(self):
+        """As the interpreter has them (test_emu_stubs.py)."""
+        for op, a, b, expected in (
+                ("div", 0x3F800000, 0, 0x7F7FFFFF), ("div", 0x3F800000, 0x80000000, 0xFF7FFFFF), ("div", 0, 0, 0x7F7FFFFF),
+                ("add", 0x7FC00000, 0x3F800000, 0x7F7FFFFF), ("sqrt", 0xC0800000, None, 0x40000000),
+                ("mov", 0xFFFFFFFF, None, 0xFFFFFFFF), ("neg", 1, None, 0x80000001), ("abs", 0xFFC00000, None, 0x7FC00000)):
+            result = self.FloatOp(op, Const(a), None if b is None else Const(b))
+            self.assertEqual(result.evaluate((0, 0, 0, 0), self._read), expected, "%s %#x" % (op, a))
 
     def test_conversions(self):
         to_float = self.IntToFloat(Const(7)).evaluate((0, 0, 0, 0), self._read)
