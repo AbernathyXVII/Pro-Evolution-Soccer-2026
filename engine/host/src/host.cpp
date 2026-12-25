@@ -841,7 +841,9 @@ int Run(const Options& options) {
         else StartSampler();
     }
     if (!options.vu_record.empty()) Vu::RecordPrograms(options.vu_record);
-    if (!options.memcard.empty()) mc2::SetCardDirectory(options.memcard);
+    // The command line is in Windows' code page, the card's directory in UTF-8.
+    if (!options.memcard.empty())
+        mc2::SetCardDirectory(std::filesystem::path(options.memcard).u8string());
     if (options.vu_interpret) Vu1().use_compiled = Vu0().use_compiled = false;
     Vu1().fast = options.vu_fast || (g_vu_fast_default && !options.vu_exact && SettingOn("vu_fast", true));
     if (Vu1().fast && !options.vu_fast) std::fprintf(stderr, "[host] VU1 fast mode (the game's default; --vu-exact for the exact flags)\n");
