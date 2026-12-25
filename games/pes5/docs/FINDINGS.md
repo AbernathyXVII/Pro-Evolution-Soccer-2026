@@ -317,8 +317,8 @@ road does not. A picture now and then is all black. With one every 20 frames fro
 29500 on, each of those falls between two scenes: they are the game's own fades.
 
 The road's START at 29600 falls on a corner as it is taken, and the game ignores
-it. Not seen yet: MATCH's Memorial Match and quick starts, Cup, Training, Edit
-and Options; of League, only the first screens; of Network, only the first page.
+it. Not seen yet: MATCH's Memorial Match and quick starts, Training, Edit and
+Options; of Network, only the first page.
 
 ## The pause menu
 
@@ -470,6 +470,45 @@ The rows whose function no run had called told which button to press next, and w
 Random buttons (fixed seeds) went through the menu's screens in both seasons and in
 the summer, and through New Game with the default players, with Match Mode's and with
 a team of our own (name, strips, supporters' colours, players).
+
+## League and Cup
+
+Seen on 2026-12-25: a League of six teams to its prize-giving and into season 2,
+with its own cup; the Konami Cup with four teams, with two legs, and with groups
+(eight teams), won once; saving, loading and deleting. No run stopped on code not
+translated. The mode number, 0x0055CE4C, is 1 in League and 2 in Cup. The fixed road
+for the two modes is not finished.
+
+What the game does, seen on the way:
+
+- LEAGUE and CUP are two and three below MATCH. MODE SELECT starts on Load Data; New
+  Game is above it.
+- The settings list wraps both ways and skips the grey rows. Cross on any row goes to
+  the first, "Proceed to Team Select"; only there does it go on.
+- Team Select: cross takes a team, cross again places it, square fills the free places
+  at random. One team can fill every place.
+- The menu starts on Set formation in League, on Data in Cup. With Auto Save on and no
+  place chosen yet, "To next match" asks to save first.
+- A Cup cannot be saved over a League: "Cannot overwrite save onto a different type of
+  data". The message closes by itself.
+- Six teams in half a season play five fixtures. The league's ISS Cup comes in between:
+  quarter final after the second, semi-final after the fourth, final after the league.
+  The League gives 1500 PES, its cup 1000. "Go to the next season" resets the table.
+- With Home & Away the final is still one match. A draw there goes to extra time. Eight
+  teams in groups play three matchdays, then semi-final and final.
+- A match between two people waits for the second pad, which was never tried.
+- A team's row in the League table, from 0x007C333A, is 12 bytes: goals for and against
+  (u16), won, lost, drawn, points (u8).
+
+302 of leaguecup.ovl's 370 functions were never called. The screens looked at belong to
+a mode 14, with qualifiers ("Semi-qualifier Rankings", "Asian qualifier play off"):
+league_common opens them only when the mode number is 14. The main menu sets 0, 1, 2, 4,
+5, 6 or 7 (select.ovl, 0x008EAD88-0x008EADE4), and no store of a constant 14 was found.
+Two stores take the number from elsewhere (0x0024108C, 0x00263268), not followed.
+
+In one extra time a computer-played forward stood still with the ball, an opponent in
+front of him, for more than twelve minutes of the match clock. Whether the console does
+the same is not known. The FPU's rules below are not the cause.
 
 ## Where the FPU is not IEEE
 
