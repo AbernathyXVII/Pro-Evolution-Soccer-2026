@@ -237,6 +237,27 @@ translations, the decoder returned to address 1 (0x008B3908's epilogue pops
 another frame). See "Translations kept by hand" for the byte check that now
 stops such a call.
 
+The main menu left alone for two and a half minutes goes back to the title's code
+and plays the movie again. Until 2026-12-25 that stopped the run: "thread 16 left
+its entry with return address 0x84888488". The player ends its two threads (15 and
+the decoder, 16) with TerminateThread and DeleteThread, at 0x00134DE0. The host
+ignored both calls: it answers 0 to a kernel service it does not know. So the two
+threads ran on whenever the others waited, until the second movie was loaded over
+their stacks. Now threads.cpp does what the two calls say, and the four roads below
+call the same functions in the same order as before.
+
+Looking for other services answered so found iPollSema: the kernel's number is
+-0x46, and the host had -0x45. The vertical-blank handler 0x0012A600 uses it to
+release the threads that wait in 0x0012A110. No run has called 0x0012A110, which
+would have waited for ever. Of the services 1,073 runs used, five are still answered
+0, all from the start-up: 0x02, 0x5B, 0x6B, 0x6F and 0x83.
+
+The title screen left alone shows by turns the movie and scenes of an England-Italy
+match, the teams' entrance or play, with the game's logo over them.
+
+The game clears the screen once, before the movie. With `--frames-draw` that frame
+is mostly not drawn, and the bars above and below the movie show old video memory.
+
 ## To the kick-off
 
 The discovery cycles' run goes on from the main menu: × on MATCH (frame 4500)

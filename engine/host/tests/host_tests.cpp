@@ -301,6 +301,40 @@ void InterruptReferSemaStatusWorks() {
               m.Read(kStatus + 8, 4) == 2 && m.Read(kStatus + 12, 4) == 0 &&
               m.Read(kStatus + 16, 4) == 0x44 && m.Read(kStatus + 20, 4) == 0x1234,
           "iReferSemaStatus fills the semaphore status");
+
+    // PES releases the threads that wait for the vertical blank while its
+    // handler's iPollSema (-0x46, not PollSema's number) takes one.
+    const auto poll = [&] {
+        context = {};
+        context.r[3] = u32(-0x46);
+        context.r[4] = semaphore;
+        ps2host::KernelSyscall(context);
+        return u32(context.r[2]);
+    };
+    Check(poll() == semaphore && poll() == semaphore && poll() == u32(-1), "iPollSema takes what is there");
+}
+
+// A terminated thread never runs again and a deleted one is gone. Both calls
+// were ignored: PES 5's movie threads ran on over the memory of the next screen.
+void ThreadsEndWhenTerminated() {
+    constexpr u32 kParam = 0x001F1200u;
+    ps2host::Memory& m = ps2host::GuestMemory();
+    const u32 param[5] = {0x00100000u, 0x00180000u, 0x1000u, 0u, 41u};      // entry, stack, size, gp, priority
+    for (u32 i = 0; i < 5; ++i) m.Write(kParam + 4 + 4 * i, param[i], 4);
+    auto call = [](u32 number, u32 a0) {
+        lifted::Context context{};
+        context.r[3] = number;
+        context.r[4] = a0;
+        ps2host::KernelSyscall(context);
+        return u32(context.r[2]);
+    };
+    constexpr u32 kError = 0xFFFFFFFFu, kDormant = 0x10, kReady = 0x02;
+    const u32 id = call(0x20, kParam);
+    Check(call(0x25, id) == kError, "TerminateThread: not a dormant thread");
+    call(0x22, id);
+    Check(call(0x30, id) == kReady && call(0x21, id) == kError, "DeleteThread: only a dormant thread");
+    Check(call(0x25, id) == id && call(0x30, id) == kDormant, "TerminateThread: the thread is dormant");
+    Check(call(0x21, id) == id && call(0x30, id) == kError, "DeleteThread: the thread is gone");
 }
 
 // As the kernel answers: _EnableIntc/_DisableIntc whether the cause's state
@@ -2519,6 +2553,7 @@ int main() {
     BiosIsReadOnly();
     VSyncFlagFiresOnce();
     InterruptReferSemaStatusWorks();
+    ThreadsEndWhenTerminated();
     IntcCallsAnswerAsTheKernel();
     Kseg1ReachesDeviceRegisters();
     DiscFindsFilesByPath();

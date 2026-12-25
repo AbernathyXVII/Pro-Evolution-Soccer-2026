@@ -203,6 +203,15 @@ Thread* Find(u32 id) {
     return found == S().threads.end() ? nullptr : found->second.get();
 }
 
+// Free the fiber a dormant thread left; a coroutine's stays its owner's.
+void DropFiber(Thread& t) {
+    if (t.home) t.fiber = t.home;
+    t.home = nullptr;
+    t.coroutine = nullptr;
+    if (t.fiber) DeleteFiber(t.fiber);
+    t.fiber = nullptr;
+}
+
 // Give the processor back to the scheduler; returns when this thread runs again.
 void GiveWay() {
     Scheduler& s = S();
@@ -1061,9 +1070,9 @@ void RunThreads(const lifted::Context& initial, u32 entry, s64 loop_budget) {
     main->context = initial;
     main->context.budget = s.virtual_time ? kSliceIterations : loop_budget;
     main->fiber = CreateFiber(1 << 20, ThreadMain, main.get());
-    Thread& first = *main;
-    s.threads[first.id] = std::move(main);
-    MakeReady(first);
+    const u32 first = main->id;
+    MakeReady(*main);
+    s.threads[first] = std::move(main);
     u64 idle = 0;
     for (;;) {
         if (s.stop) std::rethrow_exception(s.stop);
@@ -1074,7 +1083,7 @@ void RunThreads(const lifted::Context& initial, u32 entry, s64 loop_budget) {
         DeliverPendingDmac();
         Thread* next = PickReady();
         if (!next) {
-            if (first.state == State::Dormant)
+            if (const Thread* main = Find(first); !main || main->state == State::Dormant)
                 throw GuestExit{0};                 // the program's first thread returned
             if (s.virtual_time) {
                 // Every thread waits: time skips to the next vertical blank or
@@ -1267,6 +1276,14 @@ bool ThreadSyscall(lifted::Context& c, s32 number, u64& result) {
             s.threads[t->id] = std::move(t);
             return true;
         }
+        case 0x21: {                                 // DeleteThread(id): a dormant one
+            Thread* t = Find(a0);
+            if (!t || t->state != State::Dormant) { result = u64(-1); return true; }
+            DropFiber(*t);
+            s.threads.erase(a0);
+            result = a0;
+            return true;
+        }
         case 0x22: {                                 // StartThread(id, arg)
             Thread* t = Find(a0);
             if (!t || t->state != State::Dormant) { result = u64(-1); return true; }
@@ -1280,10 +1297,7 @@ bool ThreadSyscall(lifted::Context& c, s32 number, u64& result) {
             t->context.r[29] = t->stack + t->stack_size - 0x2A0;
             t->context.budget = s.virtual_time ? kSliceIterations : s.loop_budget;
             t->calls.clear();
-            if (t->home) t->fiber = t->home;    // a coroutine's fiber stays its owner's
-            t->home = nullptr;
-            t->coroutine = nullptr;
-            if (t->fiber) DeleteFiber(t->fiber);
+            DropFiber(*t);
             t->fiber = CreateFiber(1 << 20, ThreadMain, t);
             MakeReady(*t);
             result = a0;
@@ -1300,6 +1314,18 @@ bool ThreadSyscall(lifted::Context& c, s32 number, u64& result) {
             }
             result = 0;
             return true;
+        case 0x25: {                                 // TerminateThread(id)
+            // It stops where it is, for good: PES 5 ends its movie's two threads
+            // so, then loads over their stacks. Ignored, they ran whenever the
+            // others waited, and stopped the run when the title came back.
+            Thread* t = Find(a0);
+            if (!t || t == s.current || t->state == State::Dormant) { result = u64(-1); return true; }
+            t->state = State::Dormant;
+            t->suspended = false;
+            t->wakeups = 0;
+            result = a0;
+            return true;
+        }
         case 0x2F: case -0x2F:                       // GetThreadId / iGetThreadId
             result = s.current ? s.current->id : 1;
             return true;
@@ -1463,7 +1489,7 @@ bool ThreadSyscall(lifted::Context& c, s32 number, u64& result) {
             result = a0;
             return true;
         }
-        case 0x45: case -0x45: {                     // PollSema / iPollSema
+        case 0x45: case -0x46: {                     // PollSema / iPollSema
             auto found = s.semaphores.find(a0);
             if (found == s.semaphores.end() || found->second.count <= 0) {
                 result = u64(-1);
