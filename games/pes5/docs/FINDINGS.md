@@ -110,7 +110,10 @@ ones. The ones looked at begin where no function of that overlay does.
 masterleague's 0x00AAA608-0x00AAA680 are the cases of a jump table, two
 instructions each that branch into another function's code. game.ovl's
 0x00B64640 pops a stack frame it never opened: the executable calls that
-address for another overlay. One function of https.ovl, 0x0091B4A0 (863
+address for another overlay. Runs reach eleven of the 51: nine of the jump table's
+cases, and game.ovl's 0x00C2F738 and 0x00C2F740, cases of another. Read against the
+original they are right: only the check's memory, which is not the game's, made them
+disagree. One function of https.ovl, 0x0091B4A0 (863
 places a register jump can land), keeps MSVC at /O2 on its file for about an
 hour, in lift.py's check and in the game's build alike.
 
@@ -273,7 +276,7 @@ as cycle 552: the freeze hid only the picture.
 ## A whole match
 
 Since 2026-12-25 the road plays the whole match and comes back to the main menu
-(39,000 frames, about 24 minutes a run). × still goes every 200 frames, to 18800
+(39,000 frames, then about 24 minutes a run, now about 5). × still goes every 200 frames, to 18800
 and then from 19800 to 27600; the rest of it:
 
 | Frame | Input | What it does |
@@ -293,8 +296,8 @@ road does not. A picture now and then is all black. With one every 20 frames fro
 29500 on, each of those falls between two scenes: they are the game's own fades.
 
 The road's START at 29600 falls on a corner as it is taken, and the game ignores
-it. Not seen yet: MATCH's Memorial Match and quick starts, Master League, League,
-Cup, Training, Edit and Options; of Network, only the first page.
+it. Not seen yet: MATCH's Memorial Match and quick starts, Cup, Training, Edit
+and Options; of League, only the first screens; of Network, only the first page.
 
 ## The pause menu
 
@@ -341,6 +344,123 @@ Select menu", "Play again with different teams", "Match details" and "Individual
 game records" (52,000 frames, no stop). "Play again with the same teams" is not
 tried.
 
+## Master League
+
+A fourth road (38,000 frames, about 5 minutes) starts a career on an empty card,
+saves it, plays its first match, saves again, goes back to the main menu and loads
+it. Cycles 557 and 558 ran it to its end: the same 10,217 functions, and no stop.
+
+| Frame | Input | What it does |
+|---|---|---|
+| 4500-4750 | down, ×, up, × | MASTER LEAGUE, New Game |
+| 4850, 4910 | left, × | Player Settings: the pad's icon becomes a coach |
+| 5070-5350 | directions, × | General Settings: 5 minutes, one star, Auto Save on |
+| 5410-7050 | × | the default players, Arsenal, the film, retirements and newcomers; the other leagues' first weeks |
+| 7370, 7410 | up, × | "OK" in the Topics window |
+| 7490-7780 | right 7 times, ×, × | Save, in the first place |
+| 8100-35050 | the pilot | the match of week 6 (2-1) |
+| 35100-35300 | triangle 3 times, left, × | the Topics window again |
+| 35450-35980 | right 7 times, ×, ×, up, × | Save, over the first one |
+| 36200-36450 | right, ×, down, × | To Mode Select menu |
+| 36800-37290 | × 4 times | MASTER LEAGUE, Load Data: the menu again, at week 7 |
+
+The pilot is a fixed pattern of buttons that goes on from any Master League screen.
+Every 1,800 frames it presses triangle three times, which goes back to the menu and
+does nothing there, and left, from "Locker Room" to "To next match". Then it presses
+× with left and right in pairs, and START twice now and then: it skips a scene, ends
+the highlights, or opens and closes the pause menu. There is no square: in a replay
+it opens Save Data, where × and triangle reach "Delete".
+
+With the pad on the coach the computer plays our team, so the pilot can play a season:
+one run a week. Each run loads the career (the cursor is then always on "Locker Room"
+and no Topics window is open), goes to the next match, waits for Auto Save, and its
+card starts the next run. In one long run the pilot gets lost: a Topics window with a
+ticked warning does not close with triangle, and after a week without a match the
+cursor stays on "To next week". For these runs it presses left only once, or it would
+never reach "OK" in Pre-season match.
+
+The default players' first season went this way from week 6 to its end, and on to week
+11 of 2006, with no stop. After the last match (week 28) come the final table, the
+awards, the cup's results, the points, the teams that go up and down, and Pre-season
+match, where friendly matches can be put in weeks 37 to 44. The transfers of those
+weeks follow. Then the game pays the year's salaries, saves in "Final week of season",
+plays the first weeks of the other leagues and cups, and opens 2006 with the players'
+growth. In 2006 the two teams that came down were in our division.
+
+The real players (Match Mode's) went further. From week 22 each match was played in
+four or five versions, and the one that left the most funds went on. A version is the
+pilot with another rhythm: the same buttons a few frames later give almost the same
+match. Arsenal won Division 2 on its last day without a defeat, and then its cup. Of
+the five versions of the final one ended 2-0, two in extra time and two on penalties.
+After the last match of a competition come the prize ceremony, which is ending.ovl's
+code, and the points for the first place and for the best players. After the summer
+Arsenal played the first five matches of 2006 in Division 1 and won three.
+
+What the game does, seen on the way:
+
+- Auto Save writes the career over its own place after each match. A new career has
+  no place until it is saved once by hand. Until then the game says so after a match
+  and asks whether to go on without auto-save.
+- "To Mode Select menu" in a match's pause menu saves nothing. The career on the card
+  stays as it was before the match, byte for byte.
+- In Player Settings the coach is one press outwards: left on the home side, right on
+  the away side.
+- The calendar is a table in league_common.ovl: at 0x00976F90, ten rows of 45 weeks,
+  each byte the fixture's number. Row 0 is Division 1 (weeks 1-15, 20-30, 32, 34-36),
+  1 its cup, 2 Division 2 (6, 7, 9, 10, 12, 13, 15, 20, 21, 23, 24, 26-28), 3 its cup
+  (11, 14, 22, 25, 31), 4 the transfer rounds, 5 the summer, 6-9 the European cups.
+- Players change team in weeks 16-19 and 37-44, one round a week: up to five offers
+  (transfer, loan, trade, a contract for a player without a team), answered when the
+  week ends. Outside those weeks "Apply for transfer negotiations" is greyed out.
+- Another club's offer for one of our players shows in Negotiation results. My Team
+  answers it, with the cursor on "Refuse". Accepted, the next round said "Success" and
+  the funds went up; with no answer it said "Breakdown". In the summer My Team also
+  renews the contracts that end.
+- In the summer "Regulate condition" becomes Team training: automatic, chosen for
+  each player, or rest.
+- Players retire from 36 on. When week 14 begins each has a chance of (age - 35) x
+  20 %, less for ours who play often, and a club loses two at most (0x00AA6D50, from
+  league_common.ovl's 0x00952D00, which advances the week and counts from 0). The low
+  six bits of byte 0x1A in the player's record become 3, and the Topics window announces
+  ours. They become 4 when the year turns: then he is 17 again (0x00A9D4D0). Of the 19
+  who had a 3 in week 28 of 2005, all had a 4 in 2006.
+- Data > Topics > This week's topics opens the week's notices again, after a load too.
+- MATCH > Exhibition plays with the career's team (Load Master League Data).
+- Funds below zero are GAME OVER at once, and nothing is saved: the menu that is left
+  has Data, Load and To Mode Select menu. My Team does not let a team release players
+  below 16.
+- A half ends in two steps. 0x0055D054 counts its 7,500 frames down (0x00270C00), then
+  0x0055D058 the stoppage time: 347 frames for two minutes at 18 times real time. Then
+  game.ovl's 0x00C15A70 waits for a good moment. With the ball kept by one side out of
+  the last third that takes 1,500 frames, and never more than 6,000. The whistle came
+  10 frames after the stoppage time in one match and about 1,400 after it in another.
+
+masterleague.ovl numbers its screens from 0 to 53. Four tables of functions close them
+(0x00B21630), step them (0x00B21710), draw them (0x00B217F0) and open them
+(0x00B218D0), and the menu's entries reach them through 0x00A9BCD0, those of the
+Topics window through 0x00A9BBD0. Several share their functions. Runs have called those
+of all 54; the last were 0x2C's, the retirement announcement.
+
+Runs have called 1,527 of the module's 1,604 functions. Of the other 77, 37 are pieces
+of other functions (a case of a switch, or an address where another module has one).
+Each screen keeps its buttons in a table of 12-byte rows (button, repeat, function).
+The rows whose function no run had called told which button to press next, and where.
+
+Random buttons (fixed seeds) went through the menu's screens in both seasons and in
+the summer, and through New Game with the default players, with Match Mode's and with
+a team of our own (name, strips, supporters' colours, players).
+
+## VU1's programs, compiled ahead
+
+The 3D of PES 5 comes from 43 VU1 programs (3,083 instruction pairs). They were
+recorded with `--vu-interpret --vu-record` in a match, penalties, the pause menu, the
+Master League and its training (engine/docs/PORTING.md), and are compiled with the
+game since 2026-12-25. No run found another. On one test VU1 takes 17 times less, and
+the whole run 49 s instead of 157. The cycles also draw only the four frames up to
+each picture they keep (`--frames-draw 4`): the calls are the same, in the same order,
+and so are the pictures, except while the game loads. Cycle 555 took 1,480 s for
+39,000 frames, cycle 557 313 s for 38,000.
+
 ## Function starts the analysis misses
 
 gaps.py looks for functions between the known ones. Three kinds escape it:
@@ -356,13 +476,17 @@ overlays was compared with the known starts. The executable had five without
 one: 0x0020F250, 0x0029F780, 0x0029F790, 0x002FA920 (netlib.ovl calls it) and
 0x00303070 (a pointer names it). They are now in `build/port/discovered.txt`,
 like those a run finds, and generate() translates them NOT VERIFIED. The
-overlays have six: 0x00608EC0 (memorycard), 0x0086A6C0 and 0x00872500 (select1),
-0x00878320 (training_common), 0x007D1120 and 0x00800010 (netlib). A run that
-calls one stops there, and its cycle translates it from RAM.
+overlays had six: 0x00608EC0 (memorycard), which a run had found already,
+0x0086A6C0 and 0x00872500 (select1), 0x00878320 (training_common), 0x007D1120 and
+0x00800010 (netlib). The first screen of LEAGUE's New Game stopped at 0x00872500,
+and calls 0x0086A6C0 too. The five are in discovered.txt since 2026-12-25, with
+their bytes from the overlays' images put in `build/port/runtime-code` as a run
+would leave them. Nothing translated before them changed, and LEAGUE opens.
 
-Seven runs with random buttons (fixed seeds; four from the pause menu, three in
-a shoot-out) found no other. All the runs together have called 10,064 different
-functions.
+Runs with random buttons (fixed seeds) from the pause menu, in a shoot-out and in
+the Master League found no other. All the runs together have called 15,318
+different functions, or more: a run's log names an address once, with the module that
+is there at the first call.
 
 The cycles no longer use `--gs-inline`. With the GS on its own thread a run takes
 a third less time and makes the same calls in the same order (8,868 of 8,868 in
