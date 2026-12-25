@@ -494,8 +494,9 @@ What the game does, seen on the way:
 - Six teams in half a season play five fixtures. The league's ISS Cup comes in between:
   quarter final after the second, semi-final after the fourth, final after the league.
   The League gives 1500 PES, its cup 1000. "Go to the next season" resets the table.
-- With Home & Away the final is still one match. A draw there goes to extra time. Eight
-  teams in groups play three matchdays, then semi-final and final.
+- With Home & Away the final is still one match. A drawn knock-out match goes to extra
+  time and then to penalties: one ended 0-0 and was won so. Eight teams in groups play
+  three matchdays, then semi-final and final.
 - A first match also ran in Serie A (20 teams), in the International Cup (32, in groups)
   and in the African Cup, which was still at 0-0 in extra time when the run ended; and in
   a League and a Cup with every setting changed (no strip selection, no fatigue, no
