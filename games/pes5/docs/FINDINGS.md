@@ -476,17 +476,37 @@ a team of our own (name, strips, supporters' colours, players).
 Seen on 2026-12-25: a League of six teams to its prize-giving and into season 2,
 with its own cup; the Konami Cup with four teams, with two legs, and with groups
 (eight teams), won once; saving, loading and deleting. No run stopped on code not
-translated. The mode number, 0x0055CE4C, is 1 in League and 2 in Cup. The fixed road
-for the two modes is not finished.
+translated. The mode number, 0x0055CE4C, is 1 in League and 2 in Cup.
+
+A fifth road (86,600 frames, about 9 minutes) starts a League and a Cup on an empty
+card, plays the first match of each and loads the League again. Cycles 559 and 560 ran it
+to its end: the same 10,534 functions, no stop, and the same memory at the end but for
+the times of the save files.
+
+| Frame | Input | What it does |
+|---|---|---|
+| 4500-4870 | down twice, ×, up, × | LEAGUE, New Game |
+| 4990-5610 | directions, × | General Settings: International League, half a season, six teams, 5 minutes, one star, Auto Save on |
+| 5870-6330 | ×, ×, square, × | Team Select: Arsenal, the others at random, "OK" |
+| 6920-7220 | right 3 times, ×, × | Save, in the first place |
+| 7450-10310 | left 4 times, × | the first match; in its pause menu the team goes to the computer |
+| 10360-33700 | the pilot, without directions | the match and Auto Save |
+| 33760-34250 | triangle 3 times, right 4 times, ×, down, × | To Mode Select menu |
+| 34550-36520 | the same, one down | CUP: the Konami Cup, knock-out, four teams, ours Austria |
+| 37150-37800 | right twice, ×, ×, right, × | Save: the League's place is refused, the second one taken |
+| 38050-40950 | left 3 times, × | the Cup's first match, given to the computer |
+| 41000-84200 | the pilot | 0-0, extra time (63500), penalties (73800): 4-3 after twelve kicks |
+| 84300-84800 | triangle 3 times, right 3 times, ×, down, × | To Mode Select menu |
+| 85100-85830 | up, × 4 times | LEAGUE, Load Data: the menu again, at fixture 2 |
 
 What the game does, seen on the way:
 
 - LEAGUE and CUP are two and three below MATCH. MODE SELECT starts on Load Data; New
   Game is above it.
-- The settings list wraps both ways and skips the grey rows. Cross on any row goes to
-  the first, "Proceed to Team Select"; only there does it go on.
-- Team Select: cross takes a team, cross again places it, square fills the free places
-  at random. One team can fill every place.
+- The settings list wraps both ways and skips the grey rows. × on any row goes to the
+  first, "Proceed to Team Select"; only there does it go on.
+- Team Select: × takes a team, × again places it, square fills the free places at
+  random. One team can fill every place.
 - The menu starts on Set formation in League, on Data in Cup. With Auto Save on and no
   place chosen yet, "To next match" asks to save first.
 - A Cup cannot be saved over a League: "Cannot overwrite save onto a different type of
@@ -495,8 +515,8 @@ What the game does, seen on the way:
   quarter final after the second, semi-final after the fourth, final after the league.
   The League gives 1500 PES, its cup 1000. "Go to the next season" resets the table.
 - With Home & Away the final is still one match. A drawn knock-out match goes to extra
-  time and then to penalties: one ended 0-0 and was won so. Eight teams in groups play
-  three matchdays, then semi-final and final.
+  time and then to penalties. Eight teams in groups play three matchdays, then
+  semi-final and final.
 - A first match also ran in Serie A (20 teams), in the International Cup (32, in groups)
   and in the African Cup, which was still at 0-0 in extra time when the run ended; and in
   a League and a Cup with every setting changed (no strip selection, no fatigue, no
