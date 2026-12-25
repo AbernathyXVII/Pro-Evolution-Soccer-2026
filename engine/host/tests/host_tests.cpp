@@ -46,6 +46,7 @@
 /* vu_corpus.cpp (vurecomp.py --corpus, as the build goes): the random programs, compiled. */
 const ps2host::VuCompiled* VuGeneratedPrograms(std::size_t* count);
 namespace ps2host { std::vector<u8> Logged(u32, const std::vector<u8>&); }
+namespace ps2host { std::vector<u8> Mtap(u32, const std::vector<u8>&); }
 namespace ps2host { std::vector<u8> CdStream(const std::vector<u8>&); }
 
 namespace {
@@ -1272,6 +1273,18 @@ void ModuleRpcAnswersAfterARoundTrip() {
     ps2host::AdvanceClock(2000000);
     Check(ps2host::DeliverIopReply() && ps2host::IopRepliesQueued() == 0, "IOP: the device's answer, at its time");
     ps2host::SetVirtualClock(false);
+}
+
+// libmtap reads a port's result from the answer's second word. PES 5's memory
+// card screens close the ports every frame until both answer 1: without an
+// answer the screen after them stayed black.
+void MultitapPortsOpenAndCloseAtOnce() {
+    for (u32 procedure : {1u, 2u}) {
+        const auto answer = ps2host::Mtap(procedure, std::vector<u8>(0x80, 0));
+        u32 result = 0;
+        if (answer.size() >= 8) std::memcpy(&result, answer.data() + 4, sizeof result);
+        Check(result == 1, procedure == 1 ? "mtapman: a port opens" : "mtapman: a port closes");
+    }
 }
 
 void McservReportsActualIo() {
@@ -2533,6 +2546,7 @@ int main() {
     VifRunsMicroprogramsOnAVu();
     MemoryCardKeepsSaves();
     McservReportsActualIo();
+    MultitapPortsOpenAndCloseAtOnce();
     CdStreamReadsFromTheRing();
     ModuleRpcAnswersAfterARoundTrip();
     VuLanesAreTheModel();

@@ -18,10 +18,13 @@ namespace {
 
 constexpr u32 kMtapServer = 0x80000900u;
 constexpr u32 kPortOpenProcedure = 1u;
+constexpr u32 kPortCloseProcedure = 2u;
 constexpr u32 kGetConnectionProcedure = 3u;
 constexpr u32 kVersionProcedure = 5u;
 constexpr u32 kVersion310 = 0x00000310u;  // major 3, minor 16
 constexpr u32 kSuccess = 1u;
+
+}  // namespace
 
 // PES 5's libmtap.a sends procedure 5 with an empty request and receives a
 // 128-byte buffer.  It reads its first word, requires version >> 4 == 0x31,
@@ -30,8 +33,9 @@ std::vector<u8> Mtap(u32 procedure, const std::vector<u8>& data) {
     // mtapPortOpen(port): opening a port only enables its monitoring; it does
     // not mean a multitap is physically connected.  The legacy client reads
     // the result from the second word and retries its entire startup until it
-    // receives one.
-    if (procedure == kPortOpenProcedure) {
+    // receives one.  mtapPortClose(port) answers the same way, and PES 5's
+    // memory card screens repeat it every frame until it succeeds.
+    if (procedure == kPortOpenProcedure || procedure == kPortCloseProcedure) {
         std::vector<u8> answer(data.size() < 8 ? 8 : data.size(), 0);
         std::memcpy(answer.data() + 4, &kSuccess, sizeof kSuccess);
         return answer;
@@ -51,8 +55,6 @@ std::vector<u8> Mtap(u32 procedure, const std::vector<u8>& data) {
     Note("mtap " + std::to_string(procedure), text);
     return {};
 }
-
-}  // namespace
 
 void InstallMtap() { RegisterRpcServer(kMtapServer, Mtap); }
 
