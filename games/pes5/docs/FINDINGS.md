@@ -283,7 +283,79 @@ first 8 minutes of extra time (× on "To Extra Time") use no function that this
 road does not. A picture now and then is all black. With one every 20 frames from
 29500 on, each of those falls between two scenes: they are the game's own fades.
 
-START opens the pause menu in play (tried at 9500, on a throw-in) with 34 more
-functions, all translated; its entries are not opened yet. The road's START at
-29600 falls on a corner, and the game ignores it. Not seen yet either: penalties
-and the other modes.
+The road's START at 29600 falls on a corner as it is taken, and the game ignores
+it. Not seen yet: MATCH's Memorial Match and quick starts, Master League, League,
+Cup, Training, Edit and Options; of Network, only the first page.
+
+## The pause menu
+
+START opens the pause menu in play. START again, or triangle, goes back to the
+match. A second road opens it at frame 9500, on a throw-in of ours, and goes
+through every entry. Cycle 556 ran it to its end, frame 17000: 8,206 functions
+and no stop.
+
+| Frame | Entry | What the road does |
+|---|---|---|
+| 9540 | Formation Settings | opens its nine pages, Change Player to Controls |
+| 11240 | Select thrower | picks another player |
+| 11500 | Change Player | one substitution; its scene plays when the match goes on |
+| 12140-13960 | Player Settings, Camera Type, Screen Settings, Sound Settings, Button Configuration, Command list | opens each; changes the camera (Wide) and the radar's colour |
+| 15200 | Replay | greyed out on a throw-in: START opens the menu again in play; square saves the replay on the card |
+| 16200 | Quit match | "To Mode Select menu": saves the options, then the main menu |
+
+A corner lists "Select Kicker" where a throw-in has "Select thrower". Opened at
+29500 on one of ours (8,681 functions by frame 30500), it put Vastic in
+Ivanschitz's place, and Vastic took the corner.
+
+Save Data's screen left the picture black. As they leave, the screens of
+memorycard.ovl close the multitap's two ports (0x005D5530 calls mtapPortClose,
+0x001546D8, mtapman's procedure 2). Two of its twelve calls (at 0x005D3168 and
+0x005F3EAC) are repeated every frame until both ports answer 1, and the host did
+not answer. Since 0f38df8 it does, as for mtapPortOpen.
+
+"Quit match" shows a plain grey picture for one frame between black ones. The
+game draws it: it takes its black cover off one frame before the grey background
+behind it. Whether a console shows it too is not checked.
+
+## Penalties
+
+A third road plays MATCH > Penalties (12,900 frames, 6,290 functions, no stop).
+× goes through teams, strips and settings to the list of kickers (6900). There ×
+picks a kicker to move, and triangle (7100) goes to "Begin PK". Then every 200
+frames left or right is held around square, and × skips the scenes. After nine
+kicks it is 3-1. On "Result", down and × (12200) go to the main menu.
+
+A whole match gets there too. After a goalless extra time, × on "To Penalties"
+(43700) opens the same list, and the rest goes as above: 2-1 after ten kicks.
+START (49400) ends the highlights and opens "Result". One run each opened "To Mode
+Select menu", "Play again with different teams", "Match details" and "Individual
+game records" (52,000 frames, no stop). "Play again with the same teams" is not
+tried.
+
+## Function starts the analysis misses
+
+gaps.py looks for functions between the known ones. Three kinds escape it:
+
+- one that begins before the instruction that opens its stack frame: 0x0020F250
+  begins with a branch, and `addiu $sp` is in the delay slot;
+- one that comes after another function's detached pieces: 0x0027F370;
+- one whose start was put on the zeros before it: 0x00303070 was 0x0030306C.
+
+"Select thrower" stopped at the first. No run is needed to find them: on
+2026-12-25 every direct call and every code address in the executable and the 24
+overlays was compared with the known starts. The executable had five without
+one: 0x0020F250, 0x0029F780, 0x0029F790, 0x002FA920 (netlib.ovl calls it) and
+0x00303070 (a pointer names it). They are now in `build/port/discovered.txt`,
+like those a run finds, and generate() translates them NOT VERIFIED. The
+overlays have six: 0x00608EC0 (memorycard), 0x0086A6C0 and 0x00872500 (select1),
+0x00878320 (training_common), 0x007D1120 and 0x00800010 (netlib). A run that
+calls one stops there, and its cycle translates it from RAM.
+
+Seven runs with random buttons (fixed seeds; four from the pause menu, three in
+a shoot-out) found no other. All the runs together have called 10,064 different
+functions.
+
+The cycles no longer use `--gs-inline`. With the GS on its own thread a run takes
+a third less time and makes the same calls in the same order (8,868 of 8,868 in
+a whole match). The pictures differ by one step of colour in up to 1.3% of their
+bytes, and in a few pixels at the edges.
