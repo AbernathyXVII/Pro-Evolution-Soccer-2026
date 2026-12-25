@@ -419,13 +419,22 @@ namespace {
 std::string g_frames_dir;
 int g_frames_every = 30, g_frames_limit = 100, g_frames_written = 0;
 u64 g_frames_from = 0;
+int g_frames_draw = 0;
+
+/* --frames-draw: whether `frame` is one of the `draw` frames up to a picture kept. */
+constexpr bool DrawnForPicture(u64 frame, u64 from, u64 every, u64 draw) {
+    return (std::max(frame, from) + every - 1) / every * every - frame < draw;
+}
+static_assert(DrawnForPicture(80, 0, 80, 1) && DrawnForPicture(77, 0, 80, 4) && !DrawnForPicture(76, 0, 80, 4) &&
+              !DrawnForPicture(81, 0, 80, 4) && !DrawnForPicture(80, 100, 80, 4) && DrawnForPicture(160, 100, 80, 4));
 }  // namespace
 
-void SetFrameDumps(const std::string& dir, int every, int limit, u64 from) {
+void SetFrameDumps(const std::string& dir, int every, int limit, u64 from, int draw) {
     g_frames_dir = dir;
     g_frames_every = every > 0 ? every : 1;
     g_frames_limit = limit;
     g_frames_from = from;
+    g_frames_draw = draw;
 }
 
 namespace {
@@ -675,6 +684,8 @@ void FrameDone(u64 frame) {
     // dumps - sees it with all of the frame's packets taken.
     JoinVif1();
     SyncGs();
+    if (g_frames_draw)
+        gs::TheGs().rasterize = DrawnForPicture(frame + 1, g_frames_from, u64(g_frames_every), u64(g_frames_draw));
     if (capturing) FinishCapture(frame);
     if (g_dump_frame >= 0 && (long long)frame == g_dump_frame) {
         gs::Gs& g = gs::TheGs();

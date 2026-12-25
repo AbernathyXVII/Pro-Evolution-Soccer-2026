@@ -188,7 +188,7 @@ const char* SyscallName(s32 service);
 void InstallDevices();
 /* Each vertical blank: write the displayed picture to `dir` every `every`
    frames, at most `limit` of them (--frames). */
-void SetFrameDumps(const std::string& dir, int every, int limit, u64 from = 0);
+void SetFrameDumps(const std::string& dir, int every, int limit, u64 from = 0, int draw = 0);
 /* The GPU renderer (gpu_bridge.cpp). Shadow: it draws beside the software GS;
    each frame its targets are compared with local memory (and written as BMP
    files into `dump_dir` when that is not empty); ShadowRtt also samples GPU

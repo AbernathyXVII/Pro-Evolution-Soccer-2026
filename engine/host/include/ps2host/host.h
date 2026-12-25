@@ -136,6 +136,7 @@ struct Options {
     int frames_every = 30;         /* ...every this many frames */
     long long frames_from = 0;     /* ...from this frame on (--frames-from) */
     int frames_limit = 200;        /* ...at most this many (--frames-limit) */
+    int frames_draw = 0;           /* ...the GS drawing only this many frames up to each (--frames-draw; 0: all) */
     bool window = false;           /* show the picture in a window as it runs */
     bool gs_trace = false;         /* log GS image transfers and textured primitives */
     long long gs_trace_frame = -1; /* ... during this frame only */

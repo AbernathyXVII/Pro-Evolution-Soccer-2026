@@ -75,6 +75,7 @@ Options for finding out why boot stops, passed after `run --`:
 | `--gs-inline` | the GS model (and the GPU renderer behind it) on the EE's thread rather than its own (`gs_thread.cpp`): for debugging, and for `--sample` to see the GS's share |
 | `--frames-from N` | with `--frames`: only from frame N on (the dump keeps 200 pictures: `--frames-limit`) |
 | `--frames-limit N` | with `--frames`: keep at most N pictures (200) |
+| `--frames-draw N` | with `--frames`: the software GS draws only the N frames up to each picture kept, for a run that is only to get somewhere (Pro Evolution Soccer 5: more than half of a run's time was the EE waiting for the GS). What the game drew once in the frames between, a texture made by drawing, is missing from the pictures |
 | `--frame-times N` | every N frames, how long they took in wall-clock time, the frame (vertical blank) rate and how many DMA transfers to VIF1 - a game's pictures of 3D, usually one each - went a second (`regress.py --frame-times N` prints them). In real time a game that cannot keep up draws every other blank: Burnout 3's race runs at 58 blanks and 25-30 pictures a second. In real time the line also counts the vertical blanks lost - due while the last was still undelivered, the EE busy through a whole frame - which is what puts a movie's pictures behind its sound |
 | `--audio` | the SPU2's mixed output on the sound device, reverb included |
 | `--sample-gs` | `--sample` on the GS thread instead (the GS model, the GPU bridge, their submissions) |
