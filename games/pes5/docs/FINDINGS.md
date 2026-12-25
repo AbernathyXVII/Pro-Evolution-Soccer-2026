@@ -170,8 +170,8 @@ again and 2 of its bytes differ: the setting, and a sum of the file's words at
 
 At the next start the game reads the whole file, shows "Option file loaded" and
 skips the user name. The match then has the match time (5 minutes) and the camera
-(Wide) set before. The radar's colour is back to its default: the pause menu
-changes it for that match only, and it never reaches the file.
+(Wide) set before. The radar's colour, changed in the same pause menu, is back to
+its default: the game does not put it in the file.
 
 On the PC the card is a folder of plain files: `save/` beside the executable,
 unless `save_directory` in pc_settings.ini names another place.
