@@ -42,9 +42,9 @@ constexpr u16 kDirectoryMode = 0x8427, kFileMode = 0x8417, kWritten = 0x80;
 // for one that "cannot be found".
 u64 Result(u32 value) { return u64(s64(s32(value))); }
 
-std::string& Directory() {
-    static std::string directory;
-    return directory;
+std::string& Directory(u32 port = 0) {
+    static std::string directory[2];
+    return directory[port & 1];
 }
 
 std::string GuestString(u32 address, u32 limit = 0x80) {
@@ -192,9 +192,9 @@ u32 Resolve(lifted::Context& c, std::vector<std::string>* parts) {
 
 }  // namespace
 
-const std::string& CardDirectory() { return Directory(); }
-void SetCardDirectory(const std::string& directory) {
-    Directory() = directory;
+const std::string& CardDirectory(u32 port) { return Directory(port); }
+void SetCardDirectory(const std::string& directory, u32 port) {
+    Directory(port) = directory;
     if (directory.empty()) return;
     // Make the PC save root before the game checks its first card slot.  The
     // IOP server also creates it defensively, but doing so here makes a

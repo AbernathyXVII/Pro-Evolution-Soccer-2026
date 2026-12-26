@@ -67,6 +67,17 @@ void Pes5DiscFallbacks() {
     ps2host::GuestDisc().AddFallback("\\I_TEXT.AFS;1", "\\E_TEXT.AFS;1");
 }
 
+// A scripted second controller (--press pad2:BUTTON@FRAME) is player 2's, for
+// the test runs of the matches between two people.  Without one every device
+// stays player 1's.
+void SeatScriptedPlayer2() {
+    for (const ps2host::HostDevice& device : ps2host::HostDevices()) {
+        if (device.id != ps2host::kScriptedDevice + 2) continue;
+        ps2host::SetPortDevices(1, {device.id});
+        ps2host::SetPortsSplit(true);
+    }
+}
+
 /* PES 5 asks two console-era questions before its title code: PAL/NTSC and
  * text/commentary language.  They are not useful on a PC port: refresh is a
  * PC setting and the language belongs in the PC settings panel.  Answer the
@@ -147,7 +158,10 @@ std::uint16_t StartupPad() {
 }  // namespace
 
 void RegisterGameOverrides() {
-    ps2host::Disc::OnOpen(Pes5DiscFallbacks);
+    ps2host::Disc::OnOpen([] {
+        Pes5DiscFallbacks();
+        SeatScriptedPlayer2();          // the command line has been read by now
+    });
     // PES puts these original IRXs in IOP memory and loads them through
     // loadfile.  The first exports libsd; the SDR layer uses that library and
     // is the audio-control module that can own the EE client's RPC endpoint.

@@ -38,6 +38,7 @@ namespace {
 
 constexpr u32 kChangeSaddr = 0x80000000u, kSetSreg = 0x80000001u, kReset = 0x80000003u;
 constexpr u32 kRpcEnd = 0x80000008u, kRpcBind = 0x80000009u, kRpcCall = 0x8000000Au;
+constexpr u32 kUsbPspcm = 0x80000017u;
 constexpr u32 kSif0Channel = 5;
 // Where the host pretends each bound server lives in IOP memory: never read by
 // the EE, only compared with zero (bound or not) and handed back on calls.
@@ -147,6 +148,12 @@ void Command(const std::vector<u8>& packet, const std::vector<u8>& data) {
             if (!image.empty()) UseIopImage(image);
             return;
         }
+        case kUsbPspcm:
+            // libusbpspcm, a link to a PSP on USB: the EE starts (1) or stops (2) the
+            // SDK's USBPSPCM.IRX with the header's last word, and asks again for ever
+            // until the module gives the word back. No PSP is ever plugged in.
+            QueueIopPacket(packet);
+            return;
         case kRpcBind: {
             const u32 sid = Word(packet, 32);
             u32 vm_server = 0, buffer = 0, cbuffer = 0;
@@ -244,7 +251,8 @@ void SifDma(u32 transfers, u32 count) {
         // command only for the SIF system ids we implement, or for an id a
         // running IOP module explicitly registered.
         const bool system = command == kChangeSaddr || command == kSetSreg || command == kReset ||
-                            command == kRpcEnd || command == kRpcBind || command == kRpcCall;
+                            command == kRpcEnd || command == kRpcBind || command == kRpcCall ||
+                            command == kUsbPspcm;
         const bool module = iop::HasCommandHandler(command);
         if (size >= 16 && (system || module) && (Word(bytes, 0) & 0xFF) == size) {
             Command(bytes, data);

@@ -349,8 +349,8 @@ first 8 minutes of extra time (× on "To Extra Time") use no function that this
 road does not. A picture now and then is all black. With one every 20 frames from
 29500 on, each of those falls between two scenes: they are the game's own fades.
 
-Not seen yet: MATCH's Memorial Match and quick starts, and Options; of Network, only
-the first pages.
+MATCH's other entries, Memorial Match and the two quick starts, are in "Options". Of
+Network only the first pages were seen.
 
 ## The pause menu
 
@@ -553,7 +553,8 @@ What the game does, seen on the way:
   and in the African Cup, which was still at 0-0 in extra time when the run ended; and in
   a League and a Cup with every setting changed (no strip selection, no fatigue, no
   injuries, no Auto Save, club teams in the Cup).
-- A match between two people waits for the second pad, which was never tried.
+- A match between two people waits for the second pad. One was tried in MATCH only (see
+  "Options").
 - A team's row in the League table, from 0x007C333A, is 12 bytes: goals for and against
   (u16), won, lost, drawn, points (u8).
 
@@ -620,13 +621,15 @@ The second block's data goes to 0x01DC3C30: 40 bytes, one a level (challenge * 5
 246 of training_situation's 356 and 24 of training_free's 35, or more: a run's log names an
 address once, with the module that is there at the first call. Only 21 of the others are
 called by a function that ran. Eight of those wait for 0x002626D0 to return 1 and two for a
-challenge of type 9, which none of the 40 levels is: the texts have a dribbling course of
-one's own and its editor, and no menu opens them. Four share their address with a function
-of another overlay, so the logs cannot tell. The last seven were not looked into.
+challenge of type 9, which none of the 40 levels is: they belong to a dribbling course of one's
+own and its editor. Four share their address with a function of another overlay, so the logs
+cannot tell. The last seven were not looked into.
 
-Random buttons in Beginner training once left for NETWORK. Coming back from it ("Return to
-mode select?", Yes) the screen stayed black: the last line of the log is "loadfile procedure 7
-is not implemented", with which the game stops a module of the IOP. Not followed.
+The course of one's own is an extra of the PES-Shop (see "Options"). With it 29 more functions
+of training_common ran, and 35 of training_challenge, six of the 21 among them.
+
+Random buttons in Beginner training once left for NETWORK, and coming back from it the screen
+stayed black. That is fixed: see "Options".
 
 ## Edit
 
@@ -668,8 +671,9 @@ What the game does, seen on the way:
 - The emblem editor reads the picture back from the GS when a layered emblem is stocked. With
   `--frames-draw` that frame may not have been drawn, and the emblem gets wrong colours; with
   every frame drawn they are right.
-- "Edited data manager" copies from the option file on the card in slot 2, and the host has slot 1
-  only (mcserv.cpp). Its seven copy screens (0x00B88160 and six more) were not seen.
+- "Edited data manager" copies from the option file on the card in slot 2. The host had slot 1
+  only until 2026-12-26 (now a run can be given `--memcard2`), so its seven copy screens
+  (0x00B88160 and six more) were not seen.
 - "PES Series Data Load" wants PES 4's option file. Without one mc_conv.ovl, which converts it,
   stops after its first two functions.
 
@@ -677,6 +681,96 @@ What the game does, seen on the way:
 function that ran, nine of them by the step that waits for the second card (0x00B85160).
 
 Random buttons (fixed seeds) went through every editor, 12 runs at a time.
+
+## Options
+
+Seen on 2026-12-26: every entry of OPTIONS, the PES-Shop with each of its 18 extras bought and
+tried, and what MATCH had left: Memorial Match and the two quick starts. Two things stopped, both
+because the host refused a request to the IOP: PSP Data Link, and the way out of it and of NETWORK.
+
+An eighth road (37,800 frames, a little over two minutes) starts from an empty card and goes
+through all of them. Cycles 565 and 566 ran it to its end: the same 7,368 functions in the same
+order, the same pictures, and no stop.
+
+| Frame | Entry | What the road does |
+|---|---|---|
+| 4500 | MATCH, P1 quick start | Austria - Austria for a minute and a half, a replay saved, "To Mode Select menu" |
+| 9625 | MATCH, Memorial Match | the message that slot 2 has no card |
+| 9625 | MATCH, P2 quick start | the home side only, then back: player 2 has no controller |
+| 12280 | PES Data control | Auto Save off, save, load, PES 4's file that is not there, Auto Save on |
+| 15285 | PES Data control | the replay renamed, copied to No. 2, the first one deleted |
+| 18885 | PSP Data Link | Cancel, in again, back |
+| 20145 | Button Configuration | defence and attack, two buttons swapped, Default, Load, one entry changed and saved |
+| 22370 | Sound Settings | every row, saved |
+| 23685 | Museum | the cups, the replay, the Memorial Matches (none), the credits |
+| 29300 | PES-Shop | its two switches, a purchase without the points for it, OK |
+| 30480 | Screen | moved, Default, moved and saved |
+| 31425 | Language | the texts, then the commentary, to French and back |
+| 35085 | NETWORK | its text, "Do you agree?" No, and the main menu at 36500 |
+
+What stopped:
+
+- PSP Data Link loads the SDK's USBPSPCM.IRX and starts it with SIF command 0x80000017 (0x002EB008,
+  1 in the header's last word). The module gives the word back, and 0x002EAFC8 stores it at
+  0x005B3CA4. The game waits for it 60 times half a second, then starts again, for ever. The host
+  now answers as the module does (iop.cpp). No PSP is ever plugged in: the page asks for one until
+  Cancel.
+- On the way out 0x0011FDA0 stops and unloads each module it had loaded, with loadfile's procedures
+  7 and 8, and asks again until the answer is not negative. The host refused them, and the picture
+  stayed still, or black after NETWORK. Now loadfile.cpp answers.
+
+What the game does, seen on the way:
+
+- Memorial Match wants a card in each slot, with an option file each, and writes the result on both.
+  Museum then shows it from the side of the card's owner. A second card and a second controller are
+  for test runs only: `--memcard2 DIR` and `--press pad2:BUTTON@FRAME` (overrides.cpp gives the
+  latter to player 2). With them a Memorial Match was played to its result, a P2 quick start and an
+  Exhibition were started, and player 2 opened the pause menu.
+- Screen moves the picture on the television: 4 of DISPLAY's DX units a step, 2 of its DY. The host
+  shows the whole frame wherever it is, so in the window nothing moves. The setting is saved.
+- Camera Type has 13 entries (0x0026A3F0; the type is at 0x003811CA). The fifth, Bird's-eye, and the
+  last, Player, are skipped until they are bought. Player also wants one person playing. The pause
+  menu's "Tailing camera" needs no purchase, and is grey when only the computer plays.
+- With "Display when PES are earned" and "PES Auto Save" off, a challenge cleared gives its points
+  without the slip and without saving.
+- The commentary in French, German and Spanish was recognised in the recorded sound (phrases 5740
+  and 6353).
+- Cup Gallery has 19 trophies. All of them were looked at, on a card changed for it.
+
+The shop's extras, with their price in PES:
+
+| Extra | Price | Where it shows |
+|---|---|---|
+| Players | 150 each | Edit, under "Other", "Master League Secret Players 1" |
+| Teams | 1000 each | the classic teams, in MATCH |
+| BGM, View stadiums | 100 each | two more entries in Museum |
+| Ball Effect | 500 | General Settings: the ball leaves a trail in replays |
+| Original dribble challenge | 500 | one more entry in TRAINING: a course editor, a target time, a ranking |
+| Exhibition stadium | 500 | Free Training: its stadium can be chosen |
+| Training ground, New stadium | 500, 2000 | one more stadium each: the list goes from 34 entries to 35 |
+| Camera angle Bird's-eye, Player | 1500 each | Camera Type |
+| ★★★★★★ | 1500 | the sixth level of difficulty |
+| Double speed match | 2000 | pause menu, "Game speed" |
+| Ball type | 3000 | General Settings: 9 balls |
+| Hair style, Goal celebration | 3000 each | Edit player |
+| ML league composition | 2000 | Master League, New Game: "Edit league" |
+| ML starting points | 10000 | Master League, New Game: 5000 to 50000 points |
+
+0x00246CB0(n) tells whether extra n of the shop's list is bought, and 0x00246A20 marks it. The table at
+0x003A13D0 gives its bit in the first word of the structure that 0x004F17C0 points to. There the players
+bought follow from +4, the cups won are at +0x18 and the points at +0x2C (at most 99,999).
+
+The option file has the points in clear at 0x30, and the sum of the words in clear at 0x04. The block
+that starts at 0x1410 (the sum of its encoded words, then its length, 0xD00) holds them again: the
+extras at 0x1418, the cups at 0x1430, the points at 0x1444. A word is encoded as
+(plain ^ 0x6C371625) plus a letter of a fixed text, one after the other. Test cards with 20,000
+points and with every cup were made this way.
+
+175 of select.ovl's 187 functions were called. Of the other twelve only 0x008F8FA0 has a direct
+call, from 0x008F9824, and only 0x008F9340 is named by the module's code, at 0x008F9F04: both wait
+for 0x002CD500 (the word at gp - 0x57A8) not to be 0. Not followed.
+
+Random buttons (fixed seeds) went through OPTIONS in five runs without a stop.
 
 ## Where the FPU is not IEEE
 
@@ -695,10 +789,12 @@ two whole matches, every one equal.
 
 ## VU1's programs, compiled ahead
 
-The 3D of PES 5 comes from 43 VU1 programs (3,083 instruction pairs). They were
+The 3D of PES 5 comes from 47 VU1 programs (3,311 instruction pairs). 43 of them were
 recorded with `--vu-interpret --vu-record` in a match, penalties, the pause menu, the
 Master League and its training (engine/docs/PORTING.md), and are compiled with the
-game since 2026-12-25. No run found another. On one test VU1 takes 17 times less, and
+game since 2026-12-25. The last four draw the trophies of Museum's Cup Gallery, and were
+recorded on 2026-12-26 on a card with every cup won: compiled, they draw the same pictures as
+interpreted. No other run found another. On one test VU1 takes 17 times less, and
 the whole run 49 s instead of 157. The cycles also draw only the four frames up to
 each picture they keep (`--frames-draw 4`): the calls are the same, in the same order,
 and so are the pictures, except while the game loads. Cycle 555 took 1,480 s for
@@ -745,7 +841,7 @@ now keeps two overlays' functions found at one address. https.ovl is the excepti
 its instructions are in no function, with data among them. Only NETWORK uses it.
 
 Runs with random buttons (fixed seeds) from the pause menu, in a shoot-out, in the Master
-League, in TRAINING and in Edit found no other. All the runs together have called 18,611
+League, in TRAINING, in Edit and in OPTIONS found no other. All the runs together have called 18,923
 different functions, or more: a run's log names an address once, with the module that
 is there at the first call.
 

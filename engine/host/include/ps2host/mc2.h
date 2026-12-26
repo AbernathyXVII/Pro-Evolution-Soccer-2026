@@ -28,9 +28,10 @@ namespace ps2host {
 namespace mc2 {
 
 /* The card's directory; empty when no card was given (the game then finds
-   none, through its own handlers). */
-const std::string& CardDirectory();
-void SetCardDirectory(const std::string& directory);
+   none, through its own handlers). Port 1 is slot 2 (--memcard2), which only
+   libmc's server (mcserv.cpp) has; these handlers are slot 1's. */
+const std::string& CardDirectory(u32 port = 0);
+void SetCardDirectory(const std::string& directory, u32 port = 0);
 
 /* (socket, SceMc2InfoParam*): type 2 (a PS2 card), formatted, free KB. */
 void GetInfo(lifted::Context& c);

@@ -47,6 +47,7 @@
 const ps2host::VuCompiled* VuGeneratedPrograms(std::size_t* count);
 namespace ps2host { std::vector<u8> Logged(u32, const std::vector<u8>&); }
 namespace ps2host { std::vector<u8> Mtap(u32, const std::vector<u8>&); }
+namespace ps2host { std::vector<u8> LoadFile(u32, const std::vector<u8>&); }
 namespace ps2host { std::vector<u8> CdStream(const std::vector<u8>&); }
 
 namespace {
@@ -1350,6 +1351,22 @@ void ModuleRpcAnswersAfterARoundTrip() {
     ps2host::SetVirtualClock(false);
 }
 
+// PES 5's "PSP Data Link" waits for the USB module's hello: without it the page
+// stayed empty and could not be left.
+void UsbPspLinkGivesTheWordBack() {
+    constexpr u32 kPacket = 0x00100000u, kTransfer = 0x00100100u, kReceive = 0x00100200u;
+    ps2host::Memory& m = ps2host::GuestMemory();
+    const u32 packet[4] = {0x10u, 0u, 0x80000017u, 1u}, transfer[4] = {kPacket, 0u, 0x10u, 0u};
+    for (u32 i = 0; i < 4; ++i) {
+        m.Write(kPacket + 4 * i, packet[i], 4);
+        m.Write(kTransfer + 4 * i, transfer[i], 4);
+        m.Write(kReceive + 4 * i, 0u, 4);
+    }
+    ps2host::SifDma(kTransfer, 1);
+    Check(ps2host::DeliverIopReply() && m.Read(kReceive + 8, 4) == 0x80000017u && m.Read(kReceive + 12, 4) == 1,
+          "IOP: the USB link to a PSP starts");
+}
+
 // libmtap reads a port's result from the answer's second word. PES 5's memory
 // card screens close the ports every frame until both answer 1: without an
 // answer the screen after them stayed black.
@@ -1360,6 +1377,25 @@ void MultitapPortsOpenAndCloseAtOnce() {
         if (answer.size() >= 8) std::memcpy(&result, answer.data() + 4, sizeof result);
         Check(result == 1, procedure == 1 ? "mtapman: a port opens" : "mtapman: a port closes");
     }
+}
+
+// PES 5 stops and unloads its USB and network modules as it leaves their pages,
+// and asks again until the answer is not an error: the screen stayed black.
+void LoadfileStopsAndUnloadsAModule() {
+    std::vector<u8> path(0x200, 0), name(0x200, 0);
+    std::strcpy(reinterpret_cast<char*>(&path[8]), "cdrom0:\\IOP\\USBPSPCM.IRX;1");
+    std::strcpy(reinterpret_cast<char*>(&name[8]), "USBPSPCM");
+    const auto ask = [](u32 procedure, const std::vector<u8>& data) {
+        s32 result = 0;
+        std::memcpy(&result, ps2host::LoadFile(procedure, data).data(), 4);
+        return result;
+    };
+    const s32 id = ask(0, path);
+    std::vector<u8> which(0x200, 0);
+    std::memcpy(&which[0], &id, 4);
+    Check(id > 0 && ask(9, name) == id && ask(7, which) == id && ask(9, name) == id, "loadfile: a module stops");
+    Check(ask(8, which) == id && ask(9, name) < 0, "loadfile: a module is unloaded");
+    Check(ask(7, which) < 0, "loadfile: a module that is not there does not stop");
 }
 
 void McservReportsActualIo() {
@@ -1410,6 +1446,17 @@ void McservReportsActualIo() {
           "mcserv: full descriptor table does not truncate save");
     for (s32 h : handles) { word(close, 0, u32(h)); call(3, close); }
     Check(open("SAVE/child", 0x202) < 0, "mcserv: failed creation returns error");
+    auto second = req(); word(second, 0, 1); word(second, 8, 0x203); name(second, "SAVE");
+    Check(call(2, second) == -10, "mcserv: no card in slot 2 unless one is given");
+    ps2host::mc2::SetCardDirectory((card / "2").u8string(), 1);
+    fd = call(2, second); word(write, 0, u32(fd)); word(write, 0xC, 1);
+    Check(fd >= 0 && call(6, write) == 1 && fs::file_size(card / "2" / "SAVE", error) == 1 &&
+              fs::file_size(card / "SAVE", error) == 3,
+          "mcserv: slot 2's card keeps its own files");
+    word(close, 0, u32(fd)); call(3, close);
+    ps2host::mc2::SetCardDirectory("", 1);
+    fs::remove(card / "2" / "SAVE", error);
+    fs::remove(card / "2", error);
     ps2host::mc2::SetCardDirectory((card / "SAVE").u8string());
     Check(call(1, req()) < 0, "mcserv: invalid card directory is not reported ready");
     ps2host::mc2::SetCardDirectory("");
@@ -2623,10 +2670,12 @@ int main() {
 #endif
     VifRunsMicroprogramsOnAVu();
     MemoryCardKeepsSaves();
+    LoadfileStopsAndUnloadsAModule();
     McservReportsActualIo();
     MultitapPortsOpenAndCloseAtOnce();
     CdStreamReadsFromTheRing();
     ModuleRpcAnswersAfterARoundTrip();
+    UsbPspLinkGivesTheWordBack();
     VuLanesAreTheModel();
     VuCompiledIsTheInterpreter();
     VuFastIsTheExactButFlags();

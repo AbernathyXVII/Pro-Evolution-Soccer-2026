@@ -844,6 +844,8 @@ int Run(const Options& options) {
     // The command line is in Windows' code page, the card's directory in UTF-8.
     if (!options.memcard.empty())
         mc2::SetCardDirectory(std::filesystem::path(options.memcard).u8string());
+    if (!options.memcard2.empty())
+        mc2::SetCardDirectory(std::filesystem::path(options.memcard2).u8string(), 1);
     if (options.vu_interpret) Vu1().use_compiled = Vu0().use_compiled = false;
     Vu1().fast = options.vu_fast || (g_vu_fast_default && !options.vu_exact && SettingOn("vu_fast", true));
     if (Vu1().fast && !options.vu_fast) std::fprintf(stderr, "[host] VU1 fast mode (the game's default; --vu-exact for the exact flags)\n");
@@ -989,6 +991,7 @@ int Main(int argc, char** argv) {
         else if (arg == "--vu-fast") options.vu_fast = true;
         else if (arg == "--vu-exact") options.vu_exact = true;
         else if (arg == "--memcard" && i + 1 < argc) options.memcard = argv[++i];
+        else if (arg == "--memcard2" && i + 1 < argc) options.memcard2 = argv[++i];
         else if (arg == "--setting" && i + 1 < argc) options.settings.push_back(argv[++i]);
         else if (arg == "--setting-at" && i + 1 < argc) {
             // --setting-at KEY=VALUE@FRAME: changed mid-run (settings.h).

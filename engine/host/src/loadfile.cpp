@@ -16,12 +16,15 @@
  *                     0x004  -                     (the answer: start result)
  *                     0x008  path, 252 bytes ("cdrom0:\\IOP\\USBD.IRX;1")
  *                     0x104  arguments, 252 bytes
+ *   procedures 7, 8 stop and unload the module of an ID: the answer is the ID.
+ *                   PES 5 asks again for ever until it gets it.
  * Any other procedure is noted and fails.
  */
 
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -132,6 +135,8 @@ std::vector<u8> ModuleInIopMemory(u32 address, std::string* name) {
     return image;
 }
 
+}  // namespace
+
 std::vector<u8> LoadFile(u32 procedure, const std::vector<u8>& data) {
     static s32 next_id = 1;
     if (procedure == 0xFF) return std::vector<u8>(g_version, g_version + 4);
@@ -177,6 +182,19 @@ std::vector<u8> LoadFile(u32 procedure, const std::vector<u8>& data) {
         RememberModule(name, id);
         return Words(id, kResidentEnd);
     }
+    if ((procedure == 7 || procedure == 8) && data.size() >= 4) {
+        // Nothing runs for a module whose services are the host's, so it stops at
+        // once. One that does run would have to run its own way out: noted below.
+        s32 id = 0;
+        std::memcpy(&id, &data[0], 4);
+        bool loaded = false;
+        for (auto m = g_module_ids.begin(); m != g_module_ids.end();) {
+            const bool found = m->second == id && !iop::RunsModule(m->first);
+            loaded = loaded || found;
+            m = found && procedure == 8 ? g_module_ids.erase(m) : std::next(m);
+        }
+        if (loaded) return Words(id, 0);
+    }
     if (procedure == 9 && data.size() >= 8) {
         const char* begin = reinterpret_cast<const char*>(&data[8]);
         const std::string name(begin, strnlen(begin, data.size() - 8));
@@ -187,8 +205,6 @@ std::vector<u8> LoadFile(u32 procedure, const std::vector<u8>& data) {
          "IOP: loadfile procedure " + std::to_string(procedure) + " is not implemented (failed)");
     return Words(kNoSuchProcedure, 0);
 }
-
-}  // namespace
 
 void InstallLoadFile() { RegisterRpcServer(0x80000006u, LoadFile); }
 
