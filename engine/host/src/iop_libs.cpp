@@ -330,30 +330,24 @@ Outcome CancelAlarm(Vm& vm, Context& c) {
     return Ret(c, KE_OK);
 }
 
-// look_ctype_table() (sysclib): the character classes, a byte a character as
-// the C library's ctype macros index them: upper 0x01, lower 0x02, digit 0x04,
-// space 0x08, punctuation 0x10, control 0x20, hex digit 0x40, blank 0x80. Kept
-// in IOP memory, made the first time it is asked for.
+// look_ctype_table() (sysclib): the class of the character in a0, as the C
+// library's ctype macros test it: upper 0x01, lower 0x02, digit 0x04, space
+// 0x08, punctuation 0x10, control 0x20, hex digit 0x40, blank 0x80. The class
+// itself, not the table's address (get_ctype_table() gives that): modules mask
+// it to find the digits of their load options, "spucore=1".
 Outcome LookCtypeTable(Vm& vm, Context& c) {
-    static u32 table = 0;
-    if (!table) {
-        table = vm.Allocate(256);
-        if (!table) return Ret(c, 0);
-        for (u32 ch = 0; ch < 256; ++ch) {
-            u32 flags = 0;
-            if (ch >= 'A' && ch <= 'Z') flags |= 0x01;
-            if (ch >= 'a' && ch <= 'z') flags |= 0x02;
-            if (ch >= '0' && ch <= '9') flags |= 0x04;
-            if (ch == ' ' || (ch >= '\t' && ch <= '\r')) flags |= 0x08;
-            if (ch > ' ' && ch < 0x7F && !(flags & 0x07)) flags |= 0x10;
-            if (ch < ' ' || ch == 0x7F) flags |= 0x20;
-            if ((ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'F') || (ch >= 'a' && ch <= 'f'))
-                flags |= 0x40;
-            if (ch == ' ') flags |= 0x80;
-            vm.Write(table + ch, flags, 1);
-        }
-    }
-    return Ret(c, table);
+    const u32 ch = A(vm, c, 0) & 0xFF;
+    u32 flags = 0;
+    if (ch >= 'A' && ch <= 'Z') flags |= 0x01;
+    if (ch >= 'a' && ch <= 'z') flags |= 0x02;
+    if (ch >= '0' && ch <= '9') flags |= 0x04;
+    if (ch == ' ' || (ch >= '\t' && ch <= '\r')) flags |= 0x08;
+    if (ch > ' ' && ch < 0x7F && !(flags & 0x07)) flags |= 0x10;
+    if (ch < ' ' || ch == 0x7F) flags |= 0x20;
+    if ((ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'F') || (ch >= 'a' && ch <= 'f'))
+        flags |= 0x40;
+    if (ch == ' ') flags |= 0x80;
+    return Ret(c, flags);
 }
 
 // ---------------------------------------------------------------- message boxes
@@ -1179,9 +1173,11 @@ Outcome SdVoiceTrans(Vm& vm, Context& c) {
 
 Outcome SdVoiceTransStatus(Vm&, Context& c) { return Ret(c, 1); }     // complete
 
-// sceSdBlockTrans(channel, mode, iop_address, size, ...): with SD_TRANS_LOOP,
+// sceSdBlockTrans(channel, mode, iop_address, size, start): with SD_TRANS_LOOP,
 // the hardware streams the buffer's two halves in turn and interrupts after
 // each, at the output rate (48 kHz, 16-bit stereo: 192,000 bytes a second).
+// SD_TRANS_WRITE_FROM (3) begins at the address `start` inside the buffer: a
+// movie player's sound (PES 5's), which can go on from where it paused.
 Outcome SdBlockTrans(Vm& vm, Context& c) {
     const u32 channel = c.r[4] & 1, mode = c.r[5] & 0xFFFF, address = A(vm, c, 2), size = A(vm, c, 3);
     Sound::Block& b = S().block[channel];
@@ -1191,10 +1187,10 @@ Outcome SdBlockTrans(Vm& vm, Context& c) {
         return Ret(c, 0);
     }
     b.active = true;
-    // Written to the core (SD_TRANS_WRITE): its sound-data input plays the
+    // Written to the core (not SD_TRANS_READ): its sound-data input plays the
     // buffer, from IOP memory, as the half-buffer interrupts below pace it.
-    if ((mode & 3) == 0 && address < kRamSize && size <= kRamSize - address)
-        S().spu.SetInput(channel, vm.ram + address, size);
+    if ((mode & 3) != 1 && address < kRamSize && size <= kRamSize - address)
+        S().spu.SetInput(channel, vm.ram + address, size, (mode & 3) == 3 ? A(vm, c, 4) - address : 0);
     b.address = address;
     b.size = size;
     b.half = 0;

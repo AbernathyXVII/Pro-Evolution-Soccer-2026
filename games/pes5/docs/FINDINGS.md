@@ -258,6 +258,38 @@ match, the teams' entrance or play, with the game's logo over them.
 The game clears the screen once, before the movie. With `--frames-draw` that frame
 is mostly not drawn, and the bars above and below the movie show old video memory.
 
+## Sound
+
+Until 2026-12-26 the game had no music and no commentary, and the intro movie was
+silent. The host answered two calls of the IOP's modules wrongly:
+
+- A module reads the numbers of its load options with `look_ctype_table` (sysclib's
+  export 8), which gives the class of a character. The host gave the address of the
+  table, as `get_ctype_table` (export 9) does. The game loads CRI's sound driver
+  (CRI_ADX_Driver 9.44) with "thpri=39", "sdinit=0" and "spucore=1" (0x0038F330). It
+  read none of them, so it mixed on the SPU2's core 0, and stopped for good when the
+  intro movie stopped that core. All six modules of the disc that import export 8
+  mask its value: sio2man, multitap_manager, padman, sdr_driver, CRI_ADX_Driver and
+  AVE_TCP_31.
+- The movie's player starts its sound with `sceSdBlockTrans(0, 0x13, 0x26AD0, 0x6000,
+  0x26AD0)`. Mode 3, SD_TRANS_WRITE_FROM, begins at the address in the last argument.
+  The host played mode 0 only.
+
+Recorded with `--audio-wav` and compared with the disc, the movie's sound (PCM at 48 kHz
+in PES5PAL.PSS) and a line of commentary (one of the 10,922 ADX files of E_SOUND.AFS)
+have a correlation of 1.00000, and the menu's music one of 0.999 with track 16 of
+0_SOUND.AFS (372 ADX files).
+
+The game waits for the voices, too. In Edit, "Commentary name" has a sound test, and its
+window closes when the driver says that the voice is over (0x0024DCC0 reads the stream at
+0x0054EF00 + 4n). The driver said "playing" for ever, and the window took no more buttons.
+And with the commentary a match takes its random numbers in another order, so its players do
+other things. Four of the roads below lost their way and were timed again on 2026-12-26:
+their tables have the new frames, and cycles 553-562 ran with the old ones. Then each road
+ran twice: the same functions in the same order, the same memory at the end but for the times
+of the save files, and the same pictures but one, the first that a run with `--frames-draw`
+kept.
+
 ## To the kick-off
 
 The discovery cycles' run goes on from the main menu: × on MATCH (frame 4500)
@@ -311,32 +343,32 @@ and then from 19800 to 27600; the rest of it:
 | 35700, 35900 | up, × | "Yes" |
 
 Cycle 553 stopped in the second half and translated 0x0027F370 and 0x001BFF14.
-Cycles 554 and 555 ran to the end of the road: 8,868 functions and no stop. The
+Cycles 554 and 555 ran to the end of the road: 8,868 functions and no stop. With the
+sound the match is another one, 0-0 as well: 8,630 functions. The
 first 8 minutes of extra time (× on "To Extra Time") use no function that this
 road does not. A picture now and then is all black. With one every 20 frames from
 29500 on, each of those falls between two scenes: they are the game's own fades.
 
-The road's START at 29600 falls on a corner as it is taken, and the game ignores
-it. Not seen yet: MATCH's Memorial Match and quick starts, Edit and Options; of
-Network, only the first pages.
+Not seen yet: MATCH's Memorial Match and quick starts, and Options; of Network, only
+the first pages.
 
 ## The pause menu
 
 START opens the pause menu in play. START again, or triangle, goes back to the
-match. A second road opens it at frame 9500, on a throw-in of ours, and goes
-through every entry. Cycle 556 ran it to its end, frame 17000: 8,206 functions
-and no stop.
+match. A second road opens it at frame 12700, on a goal kick of ours, and goes
+through every entry, to frame 20200: 8,585 functions and no stop. Until the sound
+it opened it at 9500, on a throw-in (cycle 556).
 
 | Frame | Entry | What the road does |
 |---|---|---|
-| 9540 | Formation Settings | opens its nine pages, Change Player to Controls |
-| 11240 | Select thrower | picks another player |
-| 11500 | Change Player | one substitution; its scene plays when the match goes on |
-| 12140-13960 | Player Settings, Camera Type, Screen Settings, Sound Settings, Button Configuration, Command list | opens each; changes the camera (Wide) and the radar's colour |
-| 15200 | Replay | greyed out on a throw-in: START opens the menu again in play; square saves the replay on the card |
-| 16200 | Quit match | "To Mode Select menu": saves the options, then the main menu |
+| 12740 | Formation Settings | opens its nine pages, Change Player to Controls |
+| 14700 | Change Player | one substitution; its scene plays when the match goes on |
+| 15340-17160 | Player Settings, Camera Type, Screen Settings, Sound Settings, Button Configuration, Command list | opens each; changes the camera (Wide) and the radar's colour |
+| 18400 | Replay | greyed out with a dead ball: START opens the menu again in play; square saves the replay on the card |
+| 19400 | Quit match | "To Mode Select menu": saves the options, then the main menu |
 
-A corner lists "Select Kicker" where a throw-in has "Select thrower". Opened at
+The row after Formation Settings is empty at a goal kick. A throw-in has "Select thrower"
+there, which cycle 556 opened, and a corner "Select Kicker". Opened at
 29500 on one of ours (8,681 functions by frame 30500), it put Vastic in
 Ivanschitz's place, and Vastic took the corner.
 
@@ -352,7 +384,7 @@ behind it. Whether a console shows it too is not checked.
 
 ## Penalties
 
-A third road plays MATCH > Penalties (12,900 frames, 6,290 functions, no stop).
+A third road plays MATCH > Penalties (12,900 frames, 6,323 functions, no stop).
 × goes through teams, strips and settings to the list of kickers (6900). There ×
 picks a kicker to move, and triangle (7100) goes to "Begin PK". Then every 200
 frames left or right is held around square, and × skips the scenes. After nine
@@ -367,9 +399,9 @@ tried.
 
 ## Master League
 
-A fourth road (38,000 frames, about 5 minutes) starts a career on an empty card,
+A fourth road (40,400 frames, about 5 minutes) starts a career on an empty card,
 saves it, plays its first match, saves again, goes back to the main menu and loads
-it. Cycles 557 and 558 ran it to its end: the same 10,217 functions, and no stop.
+it: 10,322 functions, and no stop. Before the sound, cycles 557 and 558 ran it.
 
 | Frame | Input | What it does |
 |---|---|---|
@@ -379,11 +411,11 @@ it. Cycles 557 and 558 ran it to its end: the same 10,217 functions, and no stop
 | 5410-7050 | × | the default players, Arsenal, the film, retirements and newcomers; the other leagues' first weeks |
 | 7370, 7410 | up, × | "OK" in the Topics window |
 | 7490-7780 | right 7 times, ×, × | Save, in the first place |
-| 8100-35050 | the pilot | the match of week 6 (2-1) |
-| 35100-35300 | triangle 3 times, left, × | the Topics window again |
-| 35450-35980 | right 7 times, ×, ×, up, × | Save, over the first one |
-| 36200-36450 | right, ×, down, × | To Mode Select menu |
-| 36800-37290 | × 4 times | MASTER LEAGUE, Load Data: the menu again, at week 7 |
+| 8100-35050 | the pilot | the match of week 6, won |
+| 37500-37700 | triangle 3 times, left, × | the Topics window again |
+| 37850-38380 | right 7 times, ×, ×, up, × | Save, over the first one |
+| 38600-38850 | right, ×, down, × | To Mode Select menu |
+| 39200-39690 | × 4 times | MASTER LEAGUE, Load Data: the menu again, at week 7 |
 
 The pilot is a fixed pattern of buttons that goes on from any Master League screen.
 Every 1,800 frames it presses triangle three times, which goes back to the menu and
@@ -478,9 +510,9 @@ with its own cup; the Konami Cup with four teams, with two legs, and with groups
 (eight teams), won once; saving, loading and deleting. No run stopped on code not
 translated. The mode number, 0x0055CE4C, is 1 in League and 2 in Cup.
 
-A fifth road (86,600 frames, about 9 minutes) starts a League and a Cup on an empty
-card, plays the first match of each and loads the League again. Cycles 559 and 560 ran it
-to its end: the same 10,534 functions, no stop, and the same memory at the end but for
+A fifth road (92,000 frames, about 9 minutes) starts a League and a Cup on an empty
+card, plays the first match of each and loads the League again: 10,598 functions, and no
+stop. Before the sound, cycles 559 and 560 ran it, with the same memory at the end but for
 the times of the save files.
 
 | Frame | Input | What it does |
@@ -490,14 +522,14 @@ the times of the save files.
 | 5870-6330 | ×, ×, square, × | Team Select: Arsenal, the others at random, "OK" |
 | 6920-7220 | right 3 times, ×, × | Save, in the first place |
 | 7450-10310 | left 4 times, × | the first match; in its pause menu the team goes to the computer |
-| 10360-33700 | the pilot, without directions | the match and Auto Save |
-| 33760-34250 | triangle 3 times, right 4 times, ×, down, × | To Mode Select menu |
-| 34550-36520 | the same, one down | CUP: the Konami Cup, knock-out, four teams, ours Austria |
-| 37150-37800 | right twice, ×, ×, right, × | Save: the League's place is refused, the second one taken |
-| 38050-40950 | left 3 times, × | the Cup's first match, given to the computer |
-| 41000-84200 | the pilot | 0-0, extra time (63500), penalties (73800): 4-3 after twelve kicks |
-| 84300-84800 | triangle 3 times, right 3 times, ×, down, × | To Mode Select menu |
-| 85100-85830 | up, × 4 times | LEAGUE, Load Data: the menu again, at fixture 2 |
+| 10360-39100 | the pilot, without directions | the match and Auto Save |
+| 39160-39650 | triangle 3 times, right 4 times, ×, down, × | To Mode Select menu |
+| 39950-41920 | the same, one down | CUP: the Konami Cup, knock-out, four teams, ours Austria |
+| 42550-43200 | right twice, ×, ×, right, × | Save: the League's place is refused, the second one taken |
+| 43450-46350 | left 3 times, × | the Cup's first match, given to the computer |
+| 46400-89600 | the pilot | 1-1, extra time (69800), penalties (81800): 4-3 after ten kicks |
+| 89700-90200 | triangle 3 times, right 3 times, ×, down, × | To Mode Select menu |
+| 90500-91230 | up, × 4 times | LEAGUE, Load Data: the menu again, at fixture 2 |
 
 What the game does, seen on the way:
 
@@ -543,18 +575,19 @@ lesson of Beginner training and of Controls. One thing stopped, the dribbling ch
 from its third level on: see "Function starts the analysis misses".
 
 A sixth road (25,800 frames, about two minutes) starts from an empty card and goes through
-all five. Cycles 561 and 562 ran it to its end: the same 7,626 functions in the same order,
-the same pictures, and the same memory at the end but for the times of the save files.
+all five: 7,621 functions, and no stop. Before the sound, cycles 561 and 562 ran it, with
+the same pictures and the same memory at the end but for the times of the save files.
 
 | Frame | Input | What it does |
 |---|---|---|
 | 4500-4610 | down 4 times, × | TRAINING |
 | 4850-6050 | × 5 times | Free Training: controller, Austria, General Settings, on the pitch at 6640 |
-| 6800-7082 | right, ×, R1, square | a pass, a run and a shot |
-| 7400-8112 | START, down 4 times, ×, down twice, ×, ×, square | in the pause menu "Training menu", "Free kick": the ball placed, then the kick |
-| 8300-8580 | START, up, ×, up, × | "To Mode Select menu", "Yes" |
+| 6800-6910 | right, × | a pass |
+| 7010-7510 | START, down 4 times, ×, down twice, ×, × | in the pause menu "Training menu", "Free kick": the ball placed |
+| 7670-8210 | START, down twice, ×, down twice, ×, START, square | "Select Kicker", another player, then the kick |
+| 8410-8690 | START, up, ×, up, × | "To Mode Select menu", "Yes" |
 | 8990-11570 | ×, down, ×, ... | Situation training: "Try different shots", "Long shot", scored |
-| 11900-17170 | ×, down twice, ×, ... | Challenge Training, New Game: "Free kick - shoot" cleared with 1326 points, then Save Data |
+| 11900-17170 | ×, down twice, ×, ... | Challenge Training, New Game: "Free kick - shoot" cleared with 1069 points, then Save Data |
 | 17500-20530 | ×, down 3 times, ×, ... | Beginner training: "Score a goal!", the first lesson, scored |
 | 20860-23090 | ×, down 4 times, ×, ... | Controls: "Dribbling", its first two pages |
 | 23420-25340 | ×, down twice, ×, down, × | Challenge Training, Load Data: the second level is open |
@@ -594,6 +627,56 @@ of another overlay, so the logs cannot tell. The last seven were not looked into
 Random buttons in Beginner training once left for NETWORK. Coming back from it ("Return to
 mode select?", Yes) the screen stayed black: the last line of the log is "loadfile procedure 7
 is not implemented", with which the game stops a module of the IOP. Not followed.
+
+## Edit
+
+Seen on 2026-12-26: every entry of Edit Mode and what its menus offer, but for what needs a
+second memory card or PES 4's file. One thing stopped, the window of "Commentary name": see
+"Sound".
+
+A seventh road (59,000 frames, about four minutes) starts from an empty card and goes through
+all of them. Cycles 563 and 564 ran it to its end: the same 5,449 functions in the same order,
+the same pictures, and no stop.
+
+| Frame | Entry | What the road does |
+|---|---|---|
+| 4500-4610 | | down 5 times, ×: EDIT |
+| 4930-15300 | Edit player | Austria's Vastic: name, commentary name with its sound test, name on the strip, basic settings, positions, appearance (head, physique, boots, accessories), abilities, stars |
+| 15420-18850 | Edit player, Other | a new player: copied from another, named, stocked, opened again, deleted |
+| 18980-22110 | Register player | two players swapped in Austria, one put into a club |
+| 22270-25360 | Edit team | Austria: a colour of the strip |
+| 25520-36330 | Edit team | West Midlands Village: a substitution, the name, the shirt's design, letters on its chest, name and number on its back, the shorts' number |
+| 36490-44390 | Edit team | its emblem from layers, another from pixels, the first one deleted; the flag; the stadium |
+| 44630-47960 | Save data management | Auto Save off and on, save, load; PES 4's file and the second card are not there |
+| 48140-49980 | Edit player number | two numbers |
+| 50170-54230 | Edit stadium name, Edit league or cup name | two of each |
+| 54460-58060 | Edit boots | the parts and one colour of the first type |
+| 58140 | End editing | saves by itself, then the main menu |
+
+What the game does, seen on the way:
+
+- "End editing" saves the option file without asking if something changed ("Item up for
+  revision"). Loading the option file throws away what was not saved.
+- A menu's branch keeps its changes only from OK. Triangle goes to OK first, then asks "Delete
+  modified data. Are you sure?".
+- National teams have only Set formation and Strip, licensed clubs only Set formation and Stadium.
+  A club without a licence has the name and the emblem too.
+- "Other" holds the players made here. One without a name cannot be stocked. In Edit team it is
+  not there.
+- The commentary names' window shows [ \ ] ^ _ ` a b c after Z, in grey. The game writes 'A' + n
+  in all of its 75 cells (0x00B7C230).
+- The emblem editor reads the picture back from the GS when a layered emblem is stocked. With
+  `--frames-draw` that frame may not have been drawn, and the emblem gets wrong colours; with
+  every frame drawn they are right.
+- "Edited data manager" copies from the option file on the card in slot 2, and the host has slot 1
+  only (mcserv.cpp). Its seven copy screens (0x00B88160 and six more) were not seen.
+- "PES Series Data Load" wants PES 4's option file. Without one mc_conv.ovl, which converts it,
+  stops after its first two functions.
+
+1,242 of edit.ovl's 1,565 functions were called. 61 of the other 323 are called by a
+function that ran, nine of them by the step that waits for the second card (0x00B85160).
+
+Random buttons (fixed seeds) went through every editor, 12 runs at a time.
 
 ## Where the FPU is not IEEE
 
@@ -662,7 +745,7 @@ now keeps two overlays' functions found at one address. https.ovl is the excepti
 its instructions are in no function, with data among them. Only NETWORK uses it.
 
 Runs with random buttons (fixed seeds) from the pause menu, in a shoot-out, in the Master
-League and in TRAINING found no other. All the runs together have called 17,669
+League, in TRAINING and in Edit found no other. All the runs together have called 18,611
 different functions, or more: a run's log names an address once, with the module that
 is there at the first call.
 

@@ -230,6 +230,47 @@ void IopReferThreadStatusReportsTheSdkLayout() {
           "IOP thbase: ReferThreadStatus fills the documented thread information");
 }
 
+void IopLookCtypeTableGivesTheClass() {
+    namespace iop = ps2host::iop;
+    iop::Vm vm;
+    const iop::Library look = iop::FindLibrary("sysclib", 8);
+    const auto class_of = [&](u32 character) {
+        iop::Context c{};
+        c.r[4] = character;
+        return look && look(vm, c) == iop::Outcome::Return ? c.r[2] : ~0u;
+    };
+    Check(class_of('1') == 0x44u && class_of('G') == 0x01u && class_of('z') == 0x02u &&
+              class_of(' ') == 0x88u && class_of(',') == 0x10u && class_of(0) == 0x20u &&
+              class_of(0xFFFFFFE9u) == 0u,
+          "IOP sysclib: look_ctype_table gives a character's class, not a table");
+}
+
+void IopBlockTransWritesFromAnAddress() {
+    namespace iop = ps2host::iop;
+    std::vector<u8> ram(iop::kRamSize);
+    iop::Vm vm;
+    vm.ram = ram.data();
+    const iop::Library trans = iop::FindLibrary("libsd", 18), status = iop::FindLibrary("libsd", 20);
+    constexpr u32 kBuffer = 0x26AD0u, kSize = 0x6000u;
+    // Where the SPU2 plays after a transfer in `mode` from `start`: half << 24 | address.
+    const auto playing = [&](u32 mode, u32 start) {
+        iop::Context c{};
+        c.r[5] = mode;
+        c.r[6] = kBuffer;
+        c.r[7] = kSize;
+        c.r[29] = 0x2000u;
+        vm.Write(c.r[29] + 16, start, 4);
+        if (trans) trans(vm, c);
+        iop::Context asked{};
+        return status && status(vm, asked) == iop::Outcome::Return ? asked.r[2] : ~0u;
+    };
+    Check(playing(0x13, kBuffer) == kBuffer &&
+              playing(0x13, kBuffer + kSize / 2) == (0x01000000u | (kBuffer + kSize / 2)) &&
+              playing(0x10, kBuffer + kSize / 2) == kBuffer,
+          "IOP libsd: BlockTrans' SD_TRANS_WRITE_FROM plays from the address given");
+    playing(2, 0);                                  // SD_TRANS_STOP
+}
+
 void BiosIsReadOnly() {
     ps2host::Memory& m = ps2host::GuestMemory();
     m.Write(ps2host::kBiosBase, 0xFFu, 1);
@@ -2558,6 +2599,8 @@ int main() {
     Kseg1ReachesDeviceRegisters();
     DiscFindsFilesByPath();
     IopReferThreadStatusReportsTheSdkLayout();
+    IopLookCtypeTableGivesTheClass();
+    IopBlockTransWritesFromAnAddress();
     WideWritesReachEveryWordsHook();
     VifSkipsDataAndAppliesMaskPath3();
     DmaChainsAreWalked();
