@@ -271,13 +271,13 @@ Outcome CancelWakeupThread(Vm& vm, Context& c) {
 }
 
 // WaitVblankStart / WaitVblankEnd (vblank): the thread waits until the next
-// field starts or ends - here, until the next 1/59.94 s boundary of the IOP's
+// field starts or ends - here, until the next field's boundary of the IOP's
 // clock, which is when the host delivers the vertical blank.
 Outcome WaitVblank(Vm& vm, Context& c) {
     Thread* t = vm.Current();
     if (!t) return Ret(c, u32(KE_CAN_NOT_WAIT));
-    constexpr u64 kFieldUs = 16683;
-    t->until_us = (vm.NowUs() / kFieldUs + 1) * kFieldUs;
+    const u64 field_us = FieldNs() / 1000;
+    t->until_us = (vm.NowUs() / field_us + 1) * field_us;
     Return(c, KE_OK);
     vm.Block(c, Wait::Delay, 0);
     return Outcome::Block;

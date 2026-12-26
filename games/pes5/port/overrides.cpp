@@ -189,6 +189,7 @@ void RegisterGameOverrides() {
         {"PES 5", "Language", "The language selected when PES 5 starts.",
          {"ENGLISH", "FRENCH", "GERMAN", "SPANISH"}, StartupLanguage, SetStartupLanguage},
     });
+    ps2host::SetFastLoadingDefault(true);       // every scripted run has read the disc this fast
     ps2host::SetPadHook(StartupPad);
     ps2host::Override(0x0010F460u, DIntr, "DIntr: interrupts enabled before the critical section");
     ps2host::Override(0x00105E70u, NotInterruptContext, "kernel: normal thread, not interrupt context");

@@ -1398,6 +1398,23 @@ void LoadfileStopsAndUnloadsAModule() {
     Check(ask(7, which) < 0, "loadfile: a module that is not there does not stop");
 }
 
+// SetGsCrt says PAL or NTSC: the fields, the blanks and the lines go by it.
+void TheVideoModeSetsTheFieldRate() {
+    const auto ask = [](u32 mode) {
+        lifted::Context context{};
+        context.r[3] = 0x02;                         // SetGsCrt
+        context.r[4] = context.r[6] = 1;             // interlaced, a field at a time
+        context.r[5] = mode;
+        ps2host::KernelSyscall(context);
+    };
+    ask(3);
+    Check(ps2host::FieldNs() == 20'000'000 && ps2host::BlankPeriodNs() == 20'000'000 &&
+              ps2host::LinesPerSecond() == 312.5 * 50, "video: PAL has 50 fields of 312.5 lines a second");
+    ask(2);
+    Check(ps2host::FieldNs() == 16'683'333 && ps2host::BlankPeriodNs() == 16'683'333 &&
+              ps2host::LinesPerSecond() == 15734.25, "video: NTSC has 59.94 fields a second");
+}
+
 // Two players on one PC (SeatSecondController): who has the second pad.
 void TheSecondControllerIsPlayer2s() {
     using ps2host::Player2Device;
@@ -2691,6 +2708,7 @@ int main() {
     ModuleRpcAnswersAfterARoundTrip();
     UsbPspLinkGivesTheWordBack();
     TheSecondControllerIsPlayer2s();
+    TheVideoModeSetsTheFieldRate();
     VuLanesAreTheModel();
     VuCompiledIsTheInterpreter();
     VuFastIsTheExactButFlags();

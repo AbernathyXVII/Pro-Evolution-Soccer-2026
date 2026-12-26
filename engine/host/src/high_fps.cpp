@@ -90,8 +90,6 @@ struct CameraValues {
 };
 std::vector<CameraValues> g_cameras;
 
-constexpr double kStepRate = 1e6 / 16683.0;    // the blanks' own, 59.94 (threads.cpp's VblankTimer)
-
 // What this machine kept up with in this run of the game's frames (0: no
 // limit found): a rate whose pictures were often shown late (LatePictures)
 // steps down a multiple of 60. Looked at every two seconds or so of the
@@ -197,7 +195,7 @@ double Pace(double hz) {
     }
     SetFastForward(1);
     SetBlankRate(hz);
-    return g_game.steps_per_blank * kStepRate / hz;
+    return g_game.steps_per_blank * (1e9 / double(FieldNs())) / hz;
 }
 
 /* The game running: its frames (HighFpsFrameSteps) went on within the last

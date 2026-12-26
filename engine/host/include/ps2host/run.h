@@ -280,7 +280,7 @@ void SetVif1ChainFilter(std::function<void(Vif1Chain&)> filter);
    off). */
 void SetFastForward(unsigned factor);
 /* Real time: vertical blanks at `hz` a second instead of the display's
-   59.94 - a game's pictures at a screen's own refresh (a high frame rate's
+   own - a game's pictures at a screen's own refresh (a high frame rate's
    DISPLAY); 0 for the display's again. SetFastForward above 1 comes first. */
 void SetBlankRate(double hz);
 /* Real time, from a guest thread (a game's override): the IOP runs a short
@@ -306,9 +306,15 @@ void SetRealTimeFrom(u64 frame);
 void LeaveVirtualClock();
 /* The factor SetFastForward set (1: none). */
 unsigned FastForward();
-/* The vertical blanks' period now, in nanoseconds: the display's (59.94 a
-   second), SetFastForward's part of it or SetBlankRate's. */
+/* The vertical blanks' period now, in nanoseconds: the display's (FieldNs),
+   SetFastForward's part of it or SetBlankRate's. */
 u64 BlankPeriodNs();
+/* The television standard the program asked the kernel for (SetGsCrt): PAL's 50
+   fields a second of 312.5 lines, or NTSC's 59.94 of 262.5 (until it asks).
+   What counts in fields or in horizontal blanks goes by these. */
+void SetPalVideo(bool on);
+u64 FieldNs();
+double LinesPerSecond();
 /* The frames the game has drawn so far (a scripted run's --until-frame,
    --frames-from count these). */
 u64 FrameNumber();

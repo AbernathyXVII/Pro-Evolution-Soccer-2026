@@ -179,8 +179,8 @@ struct Scheduler {
     std::atomic<bool> timer_due{false};     // an EE timer's interrupt time has come
     std::atomic<lifted::Context*> running{nullptr};     // the thread on the processor
     std::vector<u32> interrupt_calls;
-    // SetAlarm: a callback after a number of horizontal blanks (15,734 a
-    // second, NTSC), run in interrupt context when the host clock passes it.
+    // SetAlarm: a callback after a number of horizontal blanks
+    // (LinesPerSecond), run in interrupt context when the host clock passes it.
     // The timer thread wakes for the next one, as for a timer interrupt.
     struct Alarm { u32 callback, common, time; u64 due_ns; };
     std::map<s32, Alarm> alarms;
@@ -360,10 +360,10 @@ bool DeliverFrame() {
     ++s.frames;
     ApplyScheduledSettings(s.frames);
     if (g_paced && s.virtual_time) {
-        // No sooner than the display's next blank (NTSC's 59.94 a second): the
+        // No sooner than the display's next blank (FieldNs): the
         // run stays exact, only slowed to where it can be played.
         static auto next = std::chrono::steady_clock::now();
-        next += std::chrono::nanoseconds(16683350);
+        next += std::chrono::nanoseconds(FieldNs());
         const auto now = std::chrono::steady_clock::now();
         if (next < now - std::chrono::milliseconds(100)) next = now;   // fell behind: no catching up
         SleepUntil(next);
@@ -592,9 +592,8 @@ std::chrono::steady_clock::duration LockedStep(std::chrono::steady_clock::durati
 
 void VblankTimer() {
     using clock = std::chrono::steady_clock;
-    const auto period = std::chrono::microseconds(16683);      // NTSC, 59.94 Hz
     const auto margin = std::chrono::microseconds(700);    // the precise sleep's (SleepUntil), then a spin
-    auto next = clock::now() + period;
+    auto next = clock::now() + std::chrono::nanoseconds(FieldNs());
     u64 period_seen = BlankPeriodNs();
     while (!StopRequested() && !g_timer_stop) {
         // The blanks quicker from now (a high frame rate taken up): the one
@@ -659,6 +658,7 @@ void VblankTimer() {
             while (clock::now() < wake && !StopRequested() && !g_timer_stop) std::this_thread::yield();
         }
         if (clock::now() >= next) {
+            const auto period = std::chrono::nanoseconds(FieldNs());    // (the game may change it)
             const auto late = clock::now() - next;
             if (late > std::chrono::milliseconds(1) && timeline::On())
                 timeline::Instant("blank late (us)", timeline::Now(),
@@ -698,15 +698,14 @@ void VblankTimer() {
 // instructions; the EE runs about 300 million a second).
 constexpr s64 kSliceIterations = 20000;
 constexpr u64 kNsPerIteration = 50;
-constexpr u64 kFrameNs = 16683333;          // NTSC, 59.94 Hz
 
 // Virtual time: whether the clock has reached the next vertical blank.
 bool VblankReached() {
     Scheduler& s = S();
     const u64 now = ClockNs();
     if (now < s.next_vblank_ns) return false;
-    s.next_vblank_ns += kFrameNs;
-    if (s.next_vblank_ns <= now) s.next_vblank_ns = now + kFrameNs;
+    s.next_vblank_ns += FieldNs();
+    if (s.next_vblank_ns <= now) s.next_vblank_ns = now + FieldNs();
     return true;
 }
 
@@ -1062,7 +1061,7 @@ void RunThreads(const lifted::Context& initial, u32 entry, s64 loop_budget) {
     s.virtual_time = VirtualClock();
     s.realtime = loop_budget == INT64_MAX && !s.virtual_time;
     if (s.realtime) StartRealTimeThreads();
-    s.next_vblank_ns = ClockNs() + kFrameNs;
+    s.next_vblank_ns = ClockNs() + FieldNs();
     s.host_fiber = ConvertThreadToFiber(nullptr);
     auto main = std::make_unique<Thread>();
     main->id = s.next_thread++;
@@ -1243,11 +1242,11 @@ bool ThreadSyscall(lifted::Context& c, s32 number, u64& result) {
         // polls its replies with an alarm that re-arms itself (iSetAlarm): taken
         // for a release, it returned 0 as the new alarm and the polling stopped.
         case 0xFC: case -0xFC: case -0xFE: {         // SetAlarm / iSetAlarm(time, callback, common)
-            // time is in horizontal blanks: 262.5 a field, NTSC.
+            // time is in horizontal blanks.
             const u32 time = a0 & 0xFFFF;
             std::lock_guard<std::mutex> hold(s.alarms_lock);
             const s32 id = s.next_alarm++;
-            s.alarms[id] = {a1, u32(c.r[6]), time, NowNs() + u64(double(time) * 1e9 / 15734.25)};
+            s.alarms[id] = {a1, u32(c.r[6]), time, NowNs() + u64(double(time) * 1e9 / LinesPerSecond())};
             result = u64(s64(id));
             if (!s.in_interrupt) RequestDelivery();   // one already due runs at once
             return true;
@@ -1609,9 +1608,17 @@ u64 FrameNumber() { return S().frames; }
 u64 BlankPeriodNs() {
     const unsigned factor = g_fast_forward.load(std::memory_order_relaxed);
     const s64 own = g_blank_period_ns.load(std::memory_order_relaxed);
-    if (factor > 1) return 16'683'000 / factor;
-    return own > 0 ? u64(own) : 16'683'000;
+    if (factor > 1) return FieldNs() / factor;
+    return own > 0 ? u64(own) : FieldNs();
 }
+
+namespace {
+std::atomic<bool> g_pal{false};
+}  // namespace
+
+void SetPalVideo(bool on) { g_pal.store(on, std::memory_order_relaxed); }
+u64 FieldNs() { return g_pal.load(std::memory_order_relaxed) ? 20'000'000 : 16'683'333; }
+double LinesPerSecond() { return g_pal.load(std::memory_order_relaxed) ? 15625.0 : 15734.25; }
 
 bool RunIopBetweenSteps() {
     Scheduler& s = S();

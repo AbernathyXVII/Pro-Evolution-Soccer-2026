@@ -809,8 +809,36 @@ Seen with two cards: "Load all settings" in Player Settings reads both; a career
 With the empty card there, some texts change: "No Option File found" where it was "Memory card
 (PS2) not found". The roads of Edit and OPTIONS now show that one.
 
-In the window the game runs 20% too fast: the host's vertical blank is NTSC's 59.94 a second (threads.cpp),
-and this disc is PAL, 50. A load takes there the time the real drive took, unless the setting `fast_loading` is on.
+## In the window, at the right speed
+
+SetGsCrt (syscall 2) says which television the program draws for: mode 3 is PAL, 2 NTSC. Until
+2026-12-26 the host gave every game NTSC's 59.94 fields a second. This disc starts in PAL and counts
+on 50, so in the window it ran 20% too fast. The vertical blanks, the lines that timers and alarms
+count and the IOP's vblank waits now follow the mode (`SetPalVideo`, threads.cpp).
+
+The second prompt at the start, "Current Video Mode : PAL(50Hz)", works too. "Set Video Mode to
+NTSC(60Hz)" and "Test NTSC(60Hz)" call SetGsCrt again and the game steps by 60ths: with 5-minute matches
+400 frames move the clock by 120 seconds instead of 144, 18 times real time in both modes. The game
+asks before it reads the card, so it asks at every start.
+
+The scripted roads keep the old rate (`PS2HOST_NTSC_FIELDS=1`, kernel.cpp): their keys are placed by frame
+number. At 50 a load takes fewer frames and the matches go another way. All eight ran once at 50 to
+their last frame without a stop.
+
+A double click now reads the disc as fast as the PC can (`SetFastLoadingDefault`), as every scripted run
+has. `fast_loading=off` in pc_settings.ini gives the drive's time back. In virtual time, pressing × all the
+way, "Match start" to the kick-off takes 21.6 seconds instead of 24.8.
+
+The software renderer cannot keep up with the close-ups before the kick-off: a frame there took up to
+140 ms. The game waits for the drawing, so in the window
+
+- the sound ran dry 5 to 19 times between "Match start" and the kick-off (four runs), once in the main menu and
+  never in play;
+- the match takes longer to load. The enter overlay has a list of 16 loads (0x008BC9D0) and moves it on once per
+  step of the game, and it draws the scene behind the black screen too: 10.4 seconds of black instead of 6.4.
+  It also waits there for the music to stop (0x002C68B0).
+
+In the menus and in play the window holds 50 frames a second, the drawing thread half busy.
 
 ## Where the FPU is not IEEE
 
@@ -888,7 +916,7 @@ constant target in the translated code was compared with the known starts. 99 ha
 overlays, and they are now in discovered.txt. lobby.ovl and https.ovl, which only NETWORK uses, still have 29 and 118.
 
 Runs with random buttons (fixed seeds) from the pause menu, in a shoot-out, in the Master
-League, in TRAINING, in Edit and in OPTIONS found no other. All the runs together have called 19,139
+League, in TRAINING, in Edit and in OPTIONS found no other. All the runs together have called 19,153
 different functions, or more: a run's log names an address once, with the module that
 is there at the first call.
 

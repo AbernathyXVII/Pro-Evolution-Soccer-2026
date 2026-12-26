@@ -2,7 +2,7 @@
  * The EE's four timers (EE User's Manual, chapter 4), in host time.
  *
  * Each timer counts at its MODE's clock - BUSCLK (147.456 MHz), BUSCLK/16,
- * BUSCLK/256 or the horizontal blank (15,734 Hz, NTSC) - from the value last
+ * BUSCLK/256 or the horizontal blank (LinesPerSecond) - from the value last
  * written to COUNT, as the host clock passes. MODE bit 6 (ZRET) wraps the count
  * after it reaches COMP; otherwise it wraps at 0x10000. Reaching COMP with
  * CMPE (bit 8) set raises EQUF (bit 10), and wrapping with OVFE (bit 9) raises
@@ -101,7 +101,7 @@ double Rate(u32 mode) {
         case 0: return 147456000.0;
         case 1: return 147456000.0 / 16;
         case 2: return 147456000.0 / 256;
-        default: return 15734.25;           // NTSC horizontal blanks
+        default: return LinesPerSecond();   // horizontal blanks
     }
 }
 

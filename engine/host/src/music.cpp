@@ -191,7 +191,7 @@ void MusicBlank() {
     Music& m = M();
     std::lock_guard<std::mutex> hold(m.lock);
     if (!m.loaded || m.paused || m.song.ended || !m.song.hz) return;
-    m.song.played_frames += m.song.hz / 59.94;      // NTSC's blanks
+    m.song.played_frames += m.song.hz * (double(FieldNs()) / 1e9);
     if (m.song.played_frames >= m.song.total_frames) m.song.ended = true;
 }
 

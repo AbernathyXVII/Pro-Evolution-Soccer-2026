@@ -11,6 +11,7 @@
 
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <string>
 
@@ -71,7 +72,7 @@ struct Service {
 // The documented EE kernel services (engine/data/ee_syscalls.csv names them for
 // the analysis; these are the ones the host knows by name).
 const Service kServices[] = {
-    {0x04, "Exit"}, {0x05, "RFU005"}, {0x06, "LoadExecPS2"}, {0x07, "ExecPS2"},
+    {0x02, "SetGsCrt"}, {0x04, "Exit"}, {0x05, "RFU005"}, {0x06, "LoadExecPS2"}, {0x07, "ExecPS2"},
     {0x0D, "SetVTLBRefillHandler"}, {0x0E, "SetVCommonHandler"},
     {0x10, "AddIntcHandler"}, {0x11, "RemoveIntcHandler"},
     {0x12, "AddDmacHandler"}, {0x13, "RemoveDmacHandler"},
@@ -146,6 +147,14 @@ void KernelSyscall(lifted::Context& c) {
         return;
     }
     switch (number) {
+        case 0x02: {                                 // SetGsCrt(interlace, mode, field)
+            // PS2HOST_NTSC_FIELDS=1: 59.94 fields a second in PAL too, for
+            // scripted runs whose keys were placed at that rate.
+            static const bool ntsc = std::getenv("PS2HOST_NTSC_FIELDS") != nullptr;
+            SetPalVideo(Arg(c, 1) == 3 && !ntsc);    // 2: NTSC
+            Return(c, 0);
+            return;
+        }
         case 0x04:                                   // Exit(status)
             throw GuestExit{s32(Arg(c, 0))};
         case 0x06: case 0x07:                        // LoadExecPS2 / ExecPS2

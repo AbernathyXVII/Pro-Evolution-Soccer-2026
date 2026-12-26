@@ -373,10 +373,10 @@ u32 Vm::Call(u32 function, std::vector<u32> args) {
 // ---------------------------------------------------------------- scheduling
 
 // `compare` counts of the timer's clock - the system clock (36.864 MHz), the
-// pixel clock (13.5 MHz) or the horizontal blank (15,734 Hz, NTSC) - after its
+// pixel clock (13.5 MHz) or the horizontal blank (LinesPerSecond) - after its
 // prescaler.
 u64 HardTimerPeriodUs(const HardTimer& t) {
-    const double hz = t.source & 4 ? 15734.25 : t.source & 2 ? 13500000.0 : 36864000.0;
+    const double hz = t.source & 4 ? LinesPerSecond() : t.source & 2 ? 13500000.0 : 36864000.0;
     return std::max<u64>(1, u64(double(t.compare) * t.prescale * 1e6 / hz));
 }
 
