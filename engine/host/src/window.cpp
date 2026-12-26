@@ -634,6 +634,9 @@ bool HostPad(HostPadState* state) {
 
 std::vector<HostDevice> WindowControllers() {
     std::vector<HostDevice> list;
+    // Without a window no one plays: a test run must not take a controller in
+    // use for something else on the same PC.
+    if (!WindowOpen()) return list;
 #ifdef PS2HOST_VULKAN
     if (g_display) {
         for (const auto& c : g_display->Controllers()) list.push_back({c.id, c.name, Family(c.family)});

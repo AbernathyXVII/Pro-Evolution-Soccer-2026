@@ -177,7 +177,8 @@ skips the user name. The match then has the match time (5 minutes) and the camer
 its default: the game does not put it in the file.
 
 On the PC the card is a folder of plain files: `save/` beside the executable,
-unless `save_directory` in pc_settings.ini names another place.
+unless `save_directory` in pc_settings.ini names another place. The card in slot 2 is
+`save2/` beside it (see "Two players, two cards").
 
 ## Intro movie
 
@@ -553,8 +554,7 @@ What the game does, seen on the way:
   and in the African Cup, which was still at 0-0 in extra time when the run ended; and in
   a League and a Cup with every setting changed (no strip selection, no fatigue, no
   injuries, no Auto Save, club teams in the Cup).
-- A match between two people waits for the second pad. One was tried in MATCH only (see
-  "Options").
+- Two people can play a League or a Cup too: each has a team, and a number over the player in use.
 - A team's row in the League table, from 0x007C333A, is 12 bytes: goals for and against
   (u16), won, lost, drawn, points (u8).
 
@@ -633,9 +633,8 @@ stayed black. That is fixed: see "Options".
 
 ## Edit
 
-Seen on 2026-12-26: every entry of Edit Mode and what its menus offer, but for what needs a
-second memory card or PES 4's file. One thing stopped, the window of "Commentary name": see
-"Sound".
+Seen on 2026-12-26: every entry of Edit Mode and what its menus offer, but for PES 4's file.
+One thing stopped, the window of "Commentary name": see "Sound".
 
 A seventh road (59,000 frames, about four minutes) starts from an empty card and goes through
 all of them. Cycles 563 and 564 ran it to its end: the same 5,449 functions in the same order,
@@ -650,7 +649,7 @@ the same pictures, and no stop.
 | 22270-25360 | Edit team | Austria: a colour of the strip |
 | 25520-36330 | Edit team | West Midlands Village: a substitution, the name, the shirt's design, letters on its chest, name and number on its back, the shorts' number |
 | 36490-44390 | Edit team | its emblem from layers, another from pixels, the first one deleted; the flag; the stadium |
-| 44630-47960 | Save data management | Auto Save off and on, save, load; PES 4's file and the second card are not there |
+| 44630-47960 | Save data management | Auto Save off and on, save, load; PES 4's file and one on the second card are not there |
 | 48140-49980 | Edit player number | two numbers |
 | 50170-54230 | Edit stadium name, Edit league or cup name | two of each |
 | 54460-58060 | Edit boots | the parts and one colour of the first type |
@@ -671,14 +670,16 @@ What the game does, seen on the way:
 - The emblem editor reads the picture back from the GS when a layered emblem is stocked. With
   `--frames-draw` that frame may not have been drawn, and the emblem gets wrong colours; with
   every frame drawn they are right.
-- "Edited data manager" copies from the option file on the card in slot 2. The host had slot 1
-  only until 2026-12-26 (now a run can be given `--memcard2`), so its seven copy screens
-  (0x00B88160 and six more) were not seen.
+- "Edited data manager" copies from the option file on the card in slot 2: players, team names,
+  one team, strips, emblems, logos, stadiums, leagues and cups (see "Two players, two cards").
+- Circle in Register player searches: "All candidates", or "Advanced search" by name, position,
+  height, age, foot, ability and special ability. "No players meet the search conditions" closes
+  by itself.
 - "PES Series Data Load" wants PES 4's option file. Without one mc_conv.ovl, which converts it,
   stops after its first two functions.
 
-1,242 of edit.ovl's 1,565 functions were called. 61 of the other 323 are called by a
-function that ran, nine of them by the step that waits for the second card (0x00B85160).
+1,403 of edit.ovl's 1,565 functions were called. 70 of the other 162 compare two players for
+the lists' Sort, one function for each order (0x00B89880 picks it).
 
 Random buttons (fixed seeds) went through every editor, 12 runs at a time.
 
@@ -695,7 +696,7 @@ order, the same pictures, and no stop.
 | Frame | Entry | What the road does |
 |---|---|---|
 | 4500 | MATCH, P1 quick start | Austria - Austria for a minute and a half, a replay saved, "To Mode Select menu" |
-| 9625 | MATCH, Memorial Match | the message that slot 2 has no card |
+| 9625 | MATCH, Memorial Match | the message that slot 2 has no option file |
 | 9625 | MATCH, P2 quick start | the home side only, then back: player 2 has no controller |
 | 12280 | PES Data control | Auto Save off, save, load, PES 4's file that is not there, Auto Save on |
 | 15285 | PES Data control | the replay renamed, copied to No. 2, the first one deleted |
@@ -722,10 +723,8 @@ What stopped:
 What the game does, seen on the way:
 
 - Memorial Match wants a card in each slot, with an option file each, and writes the result on both.
-  Museum then shows it from the side of the card's owner. A second card and a second controller are
-  for test runs only: `--memcard2 DIR` and `--press pad2:BUTTON@FRAME` (overrides.cpp gives the
-  latter to player 2). With them a Memorial Match was played to its result, a P2 quick start and an
-  Exhibition were started, and player 2 opened the pause menu.
+  Museum then shows it from the side of the card's owner. One was played to its result (see "Two
+  players, two cards").
 - Screen moves the picture on the television: 4 of DISPLAY's DX units a step, 2 of its DY. The host
   shows the whole frame wherever it is, so in the window nothing moves. The setting is saved.
 - Camera Type has 13 entries (0x0026A3F0; the type is at 0x003811CA). The fifth, Bird's-eye, and the
@@ -771,6 +770,47 @@ call, from 0x008F9824, and only 0x008F9340 is named by the module's code, at 0x0
 for 0x002CD500 (the word at gp - 0x57A8) not to be 0. Not followed.
 
 Random buttons (fixed seeds) went through OPTIONS in five runs without a stop.
+
+## Two players, two cards
+
+Since 2026-12-26 both work from a double click.
+
+With two controllers plugged in, or more, the second is player 2's and every other device, the
+keyboard too, is player 1's. `SeatSecondController` (dbc.cpp) looks once a frame, so the second can be
+plugged in at any time, with Player Settings open too. If one of the two is unplugged, the other is
+player 1's until it is back; then each has their seat again. The window built here sees XInput
+controllers only (window.cpp).
+
+When one goes in a match, the game itself pauses it (0x0026C820 looks at every frame) and opens
+Player Settings. × there takes the one that is gone out of the match, and the computer plays in
+its place; triangle leaves everything as it was, so the match pauses again until the controller is back.
+The game listens to one player only until then, the one whose controller is gone. On the console
+that is right. Here it would be always player 2, the seat left empty, and nobody could answer:
+`ControllerGone` (overrides.cpp, 0x0026C620) makes that pause player 1's.
+In the formation before a match the game waits for both, so there a second controller has to come back.
+
+The card in slot 2 is `save2/`, made empty beside `save/` at the first start. A friend's `save/`
+goes there under that name.
+
+Seen with two scripted controllers (`--press pad2:BUTTON@FRAME`), each choosing a team, a strip and
+a formation:
+
+- an Exhibition, one against the other and both on one side; the number of who paused is in the pause
+  menu's title;
+- Penalties to the result; a Cup match through half time, extra time and the shoot-out, and the next one;
+- a Memorial Match to its result, written on both cards; the P2 quick start.
+
+In the list of the kickers each of the two has to press triangle ("Exit"). × picks a kicker up, and the
+next triangle only puts him down.
+
+Seen with two cards: "Load all settings" in Player Settings reads both; a career goes to slot 2 with
+"Change", and comes back from it; "Load Master League Data" takes a team from either; Edit copies from slot 2.
+
+With the empty card there, some texts change: "No Option File found" where it was "Memory card
+(PS2) not found". The roads of Edit and OPTIONS now show that one.
+
+In the window the game runs 20% too fast: the host's vertical blank is NTSC's 59.94 a second (threads.cpp),
+and this disc is PAL, 50. A load takes there the time the real drive took, unless the setting `fast_loading` is on.
 
 ## Where the FPU is not IEEE
 
@@ -840,8 +880,15 @@ more were missing, each called only from another overlay: 0x008B1080 in training
 now keeps two overlays' functions found at one address. https.ovl is the exception: 13,853 of
 its instructions are in no function, with data among them. Only NETWORK uses it.
 
+Copying an emblem in Edit showed a fifth kind (2026-12-26): a jump into the middle of another
+function. 0x00B30440 of edit.ovl is two instructions: it sets an argument and branches to
+0x00B30460, 16 bytes into the function after it. The game stopped there. The same happens where one of the false
+starts above cuts a loop in two, since the second half jumps back into the first. This time every
+constant target in the translated code was compared with the known starts. 99 had none, in 12
+overlays, and they are now in discovered.txt. lobby.ovl and https.ovl, which only NETWORK uses, still have 29 and 118.
+
 Runs with random buttons (fixed seeds) from the pause menu, in a shoot-out, in the Master
-League, in TRAINING, in Edit and in OPTIONS found no other. All the runs together have called 18,923
+League, in TRAINING, in Edit and in OPTIONS found no other. All the runs together have called 19,139
 different functions, or more: a run's log names an address once, with the module that
 is there at the first call.
 

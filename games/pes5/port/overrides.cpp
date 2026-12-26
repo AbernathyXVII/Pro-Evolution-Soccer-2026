@@ -15,6 +15,7 @@
 #include "ps2host/bindings.h"
 #include "ps2host/host.h"
 #include "ps2host/iop_vm.h"
+#include "ps2host/mc2.h"
 #include "ps2host/memory.h"
 #include "ps2host/run.h"
 #include "ps2host/settings.h"
@@ -22,6 +23,8 @@
 
 #include <cstdio>
 #include <cstdlib>
+
+void F_0026C620(lifted::Context& c);
 
 namespace {
 
@@ -67,15 +70,20 @@ void Pes5DiscFallbacks() {
     ps2host::GuestDisc().AddFallback("\\I_TEXT.AFS;1", "\\E_TEXT.AFS;1");
 }
 
-// A scripted second controller (--press pad2:BUTTON@FRAME) is player 2's, for
-// the test runs of the matches between two people.  Without one every device
-// stays player 1's.
-void SeatScriptedPlayer2() {
-    for (const ps2host::HostDevice& device : ps2host::HostDevices()) {
-        if (device.id != ps2host::kScriptedDevice + 2) continue;
-        ps2host::SetPortDevices(1, {device.id});
-        ps2host::SetPortsSplit(true);
-    }
+// Slot 2's memory card, player 2's for Memorial Match and the one Edit copies
+// from: the folder beside slot 1's, "save2" beside "save".
+void Pes5SecondCard() {
+    namespace mc2 = ps2host::mc2;
+    if (mc2::CardDirectory(1).empty() && !mc2::CardDirectory(0).empty())
+        mc2::SetCardDirectory(mc2::CardDirectory(0) + "2", 1);
+}
+
+// The game pauses a match for the player whose controller is gone ($a0), and
+// hears only that one until the match goes on.  With one controller left (a
+// flat battery) no one could go on: the pause is player 1's then.
+void ControllerGone(lifted::Context& c) {
+    if (!ps2host::Player2Device(ps2host::HostDevices(), 0)) c.r[4] = 0;
+    F_0026C620(c);
 }
 
 /* PES 5 asks two console-era questions before its title code: PAL/NTSC and
@@ -107,6 +115,7 @@ int StartupPrompts() { return ps2host::SettingOn("pes5.auto_startup_prompts", tr
 void SetStartupPrompts(int index) { ps2host::SetSettingOn("pes5.auto_startup_prompts", index == 0); }
 
 std::uint16_t StartupPad() {
+    ps2host::SeatSecondController();            // here because it is asked once a frame
     if (!ps2host::SettingOn("pes5.auto_startup_prompts", true)) return 0;
     const std::uint64_t frame = ps2host::FrameNumber();
     enum class Stage { WaitForLanguage, SelectLanguage, Done };
@@ -160,7 +169,7 @@ std::uint16_t StartupPad() {
 void RegisterGameOverrides() {
     ps2host::Disc::OnOpen([] {
         Pes5DiscFallbacks();
-        SeatScriptedPlayer2();          // the command line has been read by now
+        Pes5SecondCard();               // the command line has given slot 1's by now
     });
     // PES puts these original IRXs in IOP memory and loads them through
     // loadfile.  The first exports libsd; the SDR layer uses that library and
@@ -187,6 +196,7 @@ void RegisterGameOverrides() {
                       "PES 5 deferred-event sentinel: no guest callback");
     ps2host::Override(0x00603D40u, SaveFrontendResetFlag,
                       "PES 5 save frontend: reset state flag");
+    ps2host::Override(0x0026C620u, ControllerGone, "PES 5: the pause for a controller gone is player 1's");
     // F_0013DCD0 polls F_0014A320 until the vblank handler increments its
     // counter.  It is a frame wait, not game work, so let the scheduler sleep
     // until the next interrupt instead of busy-spinning a CPU core.

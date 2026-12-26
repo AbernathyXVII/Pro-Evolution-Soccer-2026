@@ -696,6 +696,38 @@ void SetPortsSplit(bool on) {
 
 bool PortsAssigned() { return g_assigned; }
 
+u32 Player2Device(const std::vector<HostDevice>& devices, u32 before) {
+    std::vector<u32> controllers;
+    for (const HostDevice& d : devices) {
+        if (d.id == kScriptedDevice + 2) return d.id;
+        if (d.id != kKeyboardDevice) controllers.push_back(d.id);
+    }
+    if (controllers.size() < 2) return 0;
+    const bool there = std::find(controllers.begin(), controllers.end(), before) != controllers.end();
+    return there ? before : controllers[1];
+}
+
+void SeatSecondController() {
+    static u32 second = 0;                      // player 2's, the last there was
+    static std::vector<u32> seated;             // player 1's devices, then player 2's
+    const std::vector<HostDevice> devices = HostDevices();
+    const u32 two = Player2Device(devices, second);
+    std::vector<u32> seats;
+    if (two) {
+        second = two;
+        for (const HostDevice& d : devices)
+            if (d.id != two) seats.push_back(d.id);
+        seats.push_back(two);
+    }
+    if (seats == seated) return;
+    seated = seats;
+    if (!two) return ResetPortDevices();
+    seats.pop_back();
+    SetPortDevices(0, seats);
+    SetPortDevices(1, {two});
+    SetPortsSplit(true);
+}
+
 bool ScriptKey(const std::string& key, u64 from, u64 to) {
     static const std::pair<const char*, int> kNames[] = {
         {"enter", VK_RETURN}, {"escape", VK_ESCAPE}, {"space", VK_SPACE}, {"backspace", VK_BACK},

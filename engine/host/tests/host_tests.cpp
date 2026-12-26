@@ -1398,6 +1398,20 @@ void LoadfileStopsAndUnloadsAModule() {
     Check(ask(7, which) < 0, "loadfile: a module that is not there does not stop");
 }
 
+// Two players on one PC (SeatSecondController): who has the second pad.
+void TheSecondControllerIsPlayer2s() {
+    using ps2host::Player2Device;
+    const ps2host::HostDevice keyboard, a{7, "A"}, b{8, "B"}, back{9, "A, plugged in again"};
+    const ps2host::HostDevice one{ps2host::kScriptedDevice + 1, ""}, two{ps2host::kScriptedDevice + 2, ""};
+    Check(Player2Device({keyboard}, 0) == 0 && Player2Device({keyboard, a}, 8) == 0,
+          "players: with one controller everything is player 1's");
+    Check(Player2Device({keyboard, a, b}, 0) == 8, "players: the second controller is player 2's");
+    Check(Player2Device({keyboard, b, back}, 8) == 8, "players: the first unplugged and back swaps no one");
+    Check(Player2Device({keyboard, a, back}, 8) == 9, "players: another second controller takes the seat");
+    Check(Player2Device({keyboard, a, b, two}, 8) == two.id && Player2Device({keyboard, one}, 0) == 0,
+          "players: a scripted run's pad2 is player 2's");
+}
+
 void McservReportsActualIo() {
     namespace fs = std::filesystem;
     const auto unique = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -2676,6 +2690,7 @@ int main() {
     CdStreamReadsFromTheRing();
     ModuleRpcAnswersAfterARoundTrip();
     UsbPspLinkGivesTheWordBack();
+    TheSecondControllerIsPlayer2s();
     VuLanesAreTheModel();
     VuCompiledIsTheInterpreter();
     VuFastIsTheExactButFlags();

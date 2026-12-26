@@ -527,6 +527,14 @@ bool HostDevicePad(u32 id, HostPadState* state);
    choice) answering any. ResetPortDevices: the default again. */
 void SetPortDevices(u32 port, const std::vector<u32>& devices);
 void SetPortsSplit(bool on);
+/* Two players without asking: while two controllers or more are plugged in,
+   the second is player 2's and every other device player 1's; with fewer, all
+   are player 1's. A port whose game takes a second pad at any time calls it
+   each frame. Player2Device is its rule, player 2's among `devices` (0: none):
+   a scripted run's pad2; otherwise the one it was (`before`) while that is
+   there, so that the first, unplugged and back, does not swap the players. */
+void SeatSecondController();
+u32 Player2Device(const std::vector<HostDevice>& devices, u32 before);
 /* The window's controllers alone (window.cpp; HostDevices adds the rest),
    one's state, one's motors, and the controllers trigger effects are for
    (none: every one). */
