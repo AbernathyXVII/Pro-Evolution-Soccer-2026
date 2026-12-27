@@ -102,12 +102,13 @@ namespace {
    GIF and VIF1 registers and FIFOs, VU1's memories (not VU0's: the EE uses
    them all the time). Not the DMA channels and the DMAC's D_STAT: a transfer
    ends on the EE's thread, the worker running on from a copy of its data.
-   Of the GIF's registers only GIF_STAT, the one the worker changes; VIF1's
-   only written: VIF1's model keeps its state to itself, and what a read
-   finds there is the same with the worker done or not. */
+   Of the GIF's registers only GIF_STAT, the one the worker changes, of
+   VIF1's VIF1_MARK likewise; the others only written: VIF1's model keeps its
+   state to itself, and what a read finds there is the same with the worker
+   done or not. */
 bool Vif1Sees(u32 a, bool write) {
-    return (a - 0x10003020u < 4u) || (write && a - 0x10003C00u < 0x400u) || (a - 0x10005000u < 0x2000u) ||
-           (a - 0x11008000u < 0x8000u);
+    return (a - 0x10003020u < 4u) || (a - 0x10003C30u < 4u) || (write && a - 0x10003C00u < 0x400u) ||
+           (a - 0x10005000u < 0x2000u) || (a - 0x11008000u < 0x8000u);
 }
 }  // namespace
 

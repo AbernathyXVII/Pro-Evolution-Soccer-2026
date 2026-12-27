@@ -840,6 +840,10 @@ void InstallDevices() {
         g_path3_masked = masked;
         if (!masked) ReleasePath3(false);
     };
+    // VIF1_MARK, by which a game sees how far its list has been taken. PES 5
+    // builds a frame's lists in a ring of 768 KB and, once they fill it, waits
+    // on this for room: never written, the last shot of a title's ceremony hung.
+    Vif1().on_mark = [](u32 mark) { *Register(0x10003C30u) = mark; };
     Vif1().on_direct = [](u32 word) { GsWord(2, word); };
     Vif1().on_direct_block = [](const u32* words, u32 count, u32 from) {
         if (!g_path2_filter || from == gs::Gs::kNoSource) return GsWords(2, words, count, from);

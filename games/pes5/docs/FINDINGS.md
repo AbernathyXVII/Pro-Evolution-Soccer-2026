@@ -450,6 +450,26 @@ After the last match of a competition come the prize ceremony, which is ending.o
 code, and the points for the first place and for the best players. After the summer
 Arsenal played the first five matches of 2006 in Division 1 and won three.
 
+A test build then played whole seasons, to 2008. Its pad hook reads the screen, the
+clock and the score in memory and presses what goes on. It leaves 300 frames to each
+half and writes the score it was given before the end, so a match takes about 20
+seconds. From the same saves:
+
+| Results | What came |
+|---|---|
+| always won | the Division 1 cup (week 31) and title (week 34) of 2006, and in 2007 both again and the WEFA Championships |
+| always lost | relegation: 2007 begins in Division 2, in week 6 |
+| fourth in 2006 | the Championships' first group stage, weeks 1-6 of 2007 |
+| third in the second group stage | the Masters Cup, from week 24 |
+| a quarter-final drawn on aggregate | out on away goals; through in extra time; through on penalties |
+
+One thing stopped, and it was ours: the last shot of the Division 1 ceremony, the team
+behind the banner, stayed for good when nobody skipped it. The game builds a frame's
+display lists in a ring of 768 KB (0x003FFF00 to 0x004BFF00). 0x00139350 makes room in
+it and 0x00139710 ends each list with a MARK. That frame's 68 lists fill the ring, and
+the game then waits for VIF1_MARK (0x10003C30) to pass the oldest. Our VIF1 never wrote
+the register. The code waits on no other one that we leave out.
+
 What the game does, seen on the way:
 
 - Auto Save writes the career over its own place after each match. A new career has
@@ -462,7 +482,21 @@ What the game does, seen on the way:
 - The calendar is a table in league_common.ovl: at 0x00976F90, ten rows of 45 weeks,
   each byte the fixture's number. Row 0 is Division 1 (weeks 1-15, 20-30, 32, 34-36),
   1 its cup, 2 Division 2 (6, 7, 9, 10, 12, 13, 15, 20, 21, 23, 24, 26-28), 3 its cup
-  (11, 14, 22, 25, 31), 4 the transfer rounds, 5 the summer, 6-9 the European cups.
+  (11, 14, 22, 25, 31), 4 the transfer rounds, 5 the summer, 6 and 7 the WEFA
+  Championships' two group stages (1-6; 10, 11, 13, 14, 21, 22), 8 its knockout (24, 25,
+  29, 30, 33), 9 the Masters Cup (24-27, 29, 30, 33).
+- The first two of Division 1 enter the Championships in the second group stage, the
+  next four in the first. Two of each group go on. The third of a first-stage group and
+  the last two of a second-stage one go to the Masters Cup, 16 teams with one more from
+  each league.
+- European ties are over two legs up to the final: away goals, extra time, penalties.
+- Winning gives 8,000 PES for the Championships, 5,000 for the Masters Cup or Division
+  1, and 3,000 for the Division 1 cup.
+- The career's address is at 0x003ADA48. The week, from 0, is its byte 0x18AD7. A team's
+  record is at 0x43A10, 0x55C bytes each, with the funds at +0x34. Byte 0x42139 is ours.
+- In a match: the half at 0x0055D015 (2 and 3 extra time, 4 penalties), the goals at
+  0x00CA0954 (home) and 0x00CA1098, the tie at 0x0056D860 (2: over two legs; +7 is 1 in
+  the second; the first leg's goals at +8).
 - Players change team in weeks 16-19 and 37-44, one round a week: up to five offers
   (transfer, loan, trade, a contract for a player without a team), answered when the
   week ends. Outside those weeks "Apply for transfer negotiations" is greyed out.
@@ -495,7 +529,7 @@ masterleague.ovl numbers its screens from 0 to 53. Four tables of functions clos
 Topics window through 0x00A9BBD0. Several share their functions. Runs have called those
 of all 54; the last were 0x2C's, the retirement announcement.
 
-Runs have called 1,527 of the module's 1,604 functions. Of the other 77, 37 are pieces
+Runs have called 1,535 of the module's 1,604 functions. Of the other 69, 40 are pieces
 of other functions (a case of a switch, or an address where another module has one).
 Each screen keeps its buttons in a table of 12-byte rows (button, repeat, function).
 The rows whose function no run had called told which button to press next, and where.

@@ -32,6 +32,8 @@ public:
     bool double_buffered = false;   /* VIF1's BASE/OFFSET/TOPS */
     /* Called when MSKPATH3 masks (true) or unmasks (false) PATH3. */
     std::function<void(bool masked)> on_mask_path3;
+    /* Called by MARK with its value, for the VIF's MARK register. */
+    std::function<void(std::uint32_t mark)> on_mark;
     /* Each word of DIRECT/DIRECTHL data: GIF data on PATH2. */
     std::function<void(std::uint32_t word)> on_direct;
     /* DIRECT's data a run at a time, from guest address `from` (Words); when

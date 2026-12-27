@@ -423,6 +423,10 @@ void VifSkipsDataAndAppliesMaskPath3() {
     Check(masks == 1 && masked, "MSKPATH3 masks");
     vif.Word(0x06000000u);
     Check(masks == 2 && !masked, "MSKPATH3 unmasks");
+    u32 mark = 0;
+    vif.on_mark = [&](u32 value) { mark = value; };
+    vif.Word(0x07001234u);
+    Check(mark == 0x1234u, "MARK shows its value");
     // UNPACK V4-32 of 2 elements: 8 words. V2-16 of 3: 3 words.
     vif.Word(0x6C020000u);
     for (int i = 0; i < 8; ++i) vif.Word(0x06008000u);
