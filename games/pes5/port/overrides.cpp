@@ -11,6 +11,8 @@
  * Override as little as possible: the game's own code is the point.
  */
 
+#include "competitions.h"
+
 #include "ps2host/disc.h"
 #include "ps2host/bindings.h"
 #include "ps2host/host.h"
@@ -203,6 +205,8 @@ void RegisterGameOverrides() {
     ps2host::Override(0x00603D40u, SaveFrontendResetFlag,
                       "PES 5 save frontend: reset state flag");
     ps2host::Override(0x0026C620u, ControllerGone, "PES 5: the pause for a controller gone is player 1's");
+    ps2host::Override(0x001EFB10u, competitions::FindText, "PES 5: the competitions under their real names");
+    ps2host::Override(0x001C7508u, competitions::Print, "PES 5: a Master League division's name without its league's");
     // F_0013DCD0 polls F_0014A320 until the vblank handler increments its
     // counter.  It is a frame wait, not game work, so let the scheduler sleep
     // until the next interrupt instead of busy-spinning a CPU core.

@@ -912,6 +912,43 @@ To look into one frame: `PS2HOST_CAPTURE_FRAME=N` in a `--gpu` run, then `--gs-r
 with `PS2HOST_REPLAY_GPU=1` for the GPU, stopped at a primitive with `PS2HOST_REPLAY_STOP_PRIM`. Each takes
 under a second.
 
+## The competitions' names
+
+The disc's are made up: England League, WEFA Championships, League A Division 2. Since 2026-12-27 the game shows
+the real ones, Premier League, Champions League, Serie B (competitions.h). Only what a text says changes. Nothing
+of the game's own memory does, nor of a save.
+
+- Every text is asked for as group << 16 | number. GetText is 0x001F03D0, 0x001EFBB0 finds the group's file in
+  E_, F_, G_ or S_TEXT.AFS (the same numbers in the four languages) and 0x001EFB10 the text's entry there: u16
+  number, u16 the number of its short form, u16 bytes with the terminator, u16 letters, u32 the string, in UTF-8.
+  A menu's fixed labels (0x001D6BA0) and the short form of a text too wide for its place (0x001B5080) ask 0x001EFB10
+  without GetText, so that is the one overridden. The new entries are below the executable, from 0x00090000, where
+  the game has nothing.
+- The 28 names that Edit can change have a table at 0x0037C600. 0x00222EB0 and 0x00223230 give the player's own,
+  or the text if there is none: a name written in Edit is never looked up, so it stays.
+- The Master League's leagues A to D hold whatever clubs the career gave them. A club's number says its country:
+  from 0x40 England, 0x54 France, 0x68 Germany, 0x7A Italy, 0x8E the Netherlands, 0xA0 Spain, 0xB4 the others. The
+  career (*0x003ADA48) has 72 at +0x43A10, 0x55C apart: sixteen a league, then the eight of our second division.
+  Our league is at +0x18ADA, our division at +0x18ADB. While a new one is prepared they are in *0x003B0D14, u16 from
+  +0x5FC. The league with most clubs of a country takes its name, and no two take the same. A new career's are LaLiga,
+  Bundesliga (nine German clubs and seven Dutch), Ligue 1 (five French, eleven of other countries) and Premier League.
+- sprintf (0x001C7508) joins a league's name and its division, with "%s %s" or with the league's text as the format.
+  The real name is one, so those two calls are looked at as well.
+- None of the six countries has a cup for its second division alone: the game's is Coppa Italia (Serie B).
+
+League A and Division 1 are still in the list of saved careers, which does not know their clubs, in Edit, among the
+museum's trophies and in the explanations, which are about any career. The logos are pictures, and so is the WEFA
+behind the Champions League's menu.
+
+Seen with them: a career from its first screens, in both divisions, with their cups, the two European ones and the
+season after; League and Cup with their tables, trees, match titles and saves; Edit's list, and its editor on the
+longest name; the museum; League's list in the other three languages. The news that end with one of the four names
+(1E:48 to 4D, 50, 51) never came up, in whole seasons.
+
+Against the references made before, the roads' pictures differ where a name is, and in Edit's juggling player, who
+starts a little sooner. Texts of other lengths lay out the game's heap another way, and there a file read before is
+still in memory.
+
 ## Where the FPU is not IEEE
 
 The engine took x / 0 for 0. The EE's FPU gives the largest magnitude, 0x7F7FFFFF,
