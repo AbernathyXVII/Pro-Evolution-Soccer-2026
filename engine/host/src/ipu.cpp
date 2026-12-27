@@ -929,13 +929,16 @@ public:
         Drain();
     }
 
+    /* The 32 bits from BP, or BUSY and, from the highest, those that have
+       arrived: libmpeg goes on with these until BP's word ends. With zeros
+       in their place it took a slice for ended, or a motion vector's last
+       bits for 0. */
     u64 Top() {
-        // Only what has arrived: the 32 bits from BP, in the bytes Peek reads.
-        const u64 last_byte = (u64(bp) >> 3) + (u64(bp & 7) + 32 + 7) / 8 - 1;
-        if ((last_byte >> 4) >= buffer.size() + fifo.size()) return 1ull << 63;
+        const u64 end = 128 * u64(buffer.size() + fifo.size());
+        const u32 have = end > bp ? u32(std::min<u64>(end - bp, 32)) : 0;
         Reader r(*this);
         r.source_on = false;
-        return r.Peek(32);
+        return u64(r.Peek(have)) << (32 - have) | u64(have < 32) << 63;
     }
 };
 

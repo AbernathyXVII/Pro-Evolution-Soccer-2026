@@ -509,6 +509,8 @@ so a new game gets them as soon as its routines are named.
      the channel around its other transfers and rewinds MADR by IFC + FP.
    * After a macroblock, BDEC goes over a slice's zero stuffing to the next
      start code and says so in SCD, as libmpeg expects.
+   * With fewer than 32 bits left, IPU_TOP has those there are, from the
+     highest, and BUSY: libmpeg uses them (games/pes5 FINDINGS, "Intro movie").
    Checked against FFmpeg's decode of the same streams (games/burnout3
    FINDINGS, "Movies"): every picture of the boot movies within IDCT
    rounding.

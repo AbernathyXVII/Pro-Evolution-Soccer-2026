@@ -1731,8 +1731,9 @@ void IpuDecodesAndRetriesCleanly() {
         return s16(q & 0xFFFF);
     };
     m.Write(0x10002010u, 1u << 30, 4);              // reset; MPEG-2, IDP 0, zig-zag, B.14
-    // FDEC and VDEC: 0x000001B3, then a 1-bit address increment of 1.
-    pack("00000000000000000000000110110011" "1");
+    // FDEC and VDEC: 0x000001B3, then a 1-bit address increment of 1. At bit
+    // 96 an increment of 4, and the quadword's last 28 bits.
+    pack("00000000000000000000000110110011" "1" + std::string(63, '0') + "0011" "1111000011001100101010101111");
     command(0x00000000u);                           // BCLR, BP 0
     push(0);
     command(0x40000000u);                           // FDEC
@@ -1740,6 +1741,10 @@ void IpuDecodesAndRetriesCleanly() {
     command(0x40000000u | 32);                      // FDEC past them
     command(0x30000000u);                           // VDEC, address increment
     Check(u32(m.Read(0x10002000u, 4)) == 0x00010001u, "IPU: VDEC gives the increment and its length");
+    command(0x40000000u | 63);                      // FDEC past 63 zeros
+    command(0x30000000u);                           // VDEC, address increment
+    Check(!busy() && m.Read(0x10002030u, 8) == 0x80000000F0CCAAF0ull,
+          "IPU: IPU_TOP short of 32 bits has those there are, and BUSY");
     // Two macroblocks: luma blocks "100" (DC size 0) "10" (end of block),
     // chroma "00" "10"; the second's first luma DC "00" "1" (+1).
     const std::string flat = std::string("10010") + "10010" + "10010" + "10010" + "0010" + "0010";

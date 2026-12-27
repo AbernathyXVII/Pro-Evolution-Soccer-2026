@@ -218,6 +218,24 @@ without a picture (cycle 434). Played to frame 4800 it takes 124 s of a run's
 150, so the discovery cycles press START at frame 3500. Any button skips the
 movie after 11 pictures.
 
+Until 2026-12-27, 299 of its 2,250 pictures had blocks of 16x16 that belonged to
+another one. After each macroblock (0x008B2338) and each symbol of a motion
+vector (0x008B2804) the game's libmpeg, in title.ovl, reads IPU_TOP, the next 32
+bits of the stream. When fewer have arrived the register says BUSY, and libmpeg
+goes on with the first 32 - (BP & 31) of them. The host answered BUSY and zeros.
+So, where the data given to the IPU ended just after a macroblock, 23 zeros
+ended the slice there, and the rest of its row kept what the buffer had before;
+the last bits of a motion vector could be read as 0 in the same way. The
+pictures made from a wrong one carried it on, up to the next I picture. Now
+IPU_TOP has the bits that are there (ipu.cpp).
+
+It did not depend on time: the same pictures were wrong in virtual time and in a
+window. To compare them with FFmpeg's decode of the same file, take them where
+0x00138400 says that one is ready. The ring at base+0x53CE8C has the pictures,
+their GIF packets, the next to write, how many are ready and how many there are.
+A picture is 0x13C680 bytes, RGBA in macroblocks, one column after another, and
+its number is at 0x004C1308.
+
 At its end the player turns VBLANK_START off and removes its handler. It turns
 VBLANK_START back on only if two things hold: the interrupt was already on when
 the player started (what _EnableIntc returned then), and another handler is
@@ -1030,9 +1048,6 @@ of a substitution and the start of a shot's power, on the right, stood apart fro
 
 With 4:3 the eight roads give the references' pictures, all 3,442 of them. With another shape the game draws other random
 numbers, so the same buttons play another match.
-
-Not of the wider picture, and still there: when the opening film plays at its own speed some of its frames have blocks of
-16x16 that belong to another one, at the top or at the bottom.
 
 ## Where the FPU is not IEEE
 
