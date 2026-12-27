@@ -23,6 +23,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <iterator>
 
 void F_0026C620(lifted::Context& c);
 
@@ -190,6 +191,10 @@ void RegisterGameOverrides() {
          {"ENGLISH", "FRENCH", "GERMAN", "SPANISH"}, StartupLanguage, SetStartupLanguage},
     });
     ps2host::SetFastLoadingDefault(true);       // every scripted run has read the disc this fast
+    // The GPU's whole shader with each blend PES 5 draws with (gpu_pipelines.txt after every mode): made from the
+    // start, they stand in for a draw's own, so a new PC's first match waits for none of them.
+    static constexpr u32 blends[] = {0x8089, 0x0089, 0x0055, 0x1089, 0x0091, 0x0E00, 0x80C9};
+    ps2host::SetGpuPipelineHints(blends, std::size(blends));
     ps2host::SetPadHook(StartupPad);
     ps2host::Override(0x0010F460u, DIntr, "DIntr: interrupts enabled before the critical section");
     ps2host::Override(0x00105E70u, NotInterruptContext, "kernel: normal thread, not interrupt context");

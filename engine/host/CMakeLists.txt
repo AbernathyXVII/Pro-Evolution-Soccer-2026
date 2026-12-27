@@ -104,7 +104,9 @@ target_sources(ps2host PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src/texture_pack.cpp)
 option(PS2HOST_VULKAN "Present the picture through SDL3 and Vulkan" ON)
 if(PS2HOST_VULKAN)
     add_subdirectory(${PS2_ENGINE_DIR}/gpu ${CMAKE_BINARY_DIR}/ps2gpu)
-    target_link_libraries(ps2host PUBLIC ps2gpu)
+    # PRIVATE: none of ps2host's headers needs it, and its include folders on
+    # the game's command lines would build all the translated code again.
+    target_link_libraries(ps2host PRIVATE ps2gpu)
     target_compile_definitions(ps2host PRIVATE PS2HOST_VULKAN=1)
 endif()
 
@@ -194,6 +196,7 @@ add_executable(ps2host_tests ${CMAKE_CURRENT_LIST_DIR}/tests/host_tests.cpp
                              ${CMAKE_CURRENT_BINARY_DIR}/vu_corpus.cpp)
 target_link_libraries(ps2host_tests PRIVATE ps2host)
 if(PS2HOST_VULKAN)
+    target_link_libraries(ps2host_tests PRIVATE ps2gpu)
     target_compile_definitions(ps2host_tests PRIVATE PS2HOST_VULKAN=1)
 endif()
 # The IOP interpreter's internals, for its instruction tests.

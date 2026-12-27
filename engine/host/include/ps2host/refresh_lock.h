@@ -12,9 +12,11 @@
  * plays up to half a percent faster or slower, audio.cpp): the game runs
  * that much faster or slower, as on a console whose clock was the screen's.
  * A VRR screen's refresh follows the pictures - the blanks would chase it
- * and it them: a lock still pulling in after ten seconds, or one whose
- * nudges add up (more than a millisecond in ten seconds once in place),
- * gives up until the screen's period changes. The VRR setting turns it off.
+ * and it them: ten seconds of pulling in, or nudges that add up (more than a
+ * millisecond in ten seconds once in place), and the lock gives up until the
+ * screen's period changes. The pulling is counted in all until a lock has
+ * held: under the nudges such a screen leaves its own line, its timing lost
+ * for a moment every second or two. The VRR setting turns it off.
  *
  * Each blank a `lead` before the screen's (Step's): the picture a blank
  * makes is done on the GPU some time after it; on the screen's blank, it
@@ -75,7 +77,7 @@ public:
                 double lead = 0) {
         const int k = valid ? Refreshes(nominal, period) : 0;
         if (state_ == State::kGaveUp) {
-            if (k && std::fabs(period - gave_up_period_) < 0.01 * period) return nominal;
+            if (!k || std::fabs(period - gave_up_period_) < 0.01 * period) return nominal;
             state_ = State::kOff;
         }
         if (!k) {
@@ -83,8 +85,9 @@ public:
             return nominal;
         }
         if (state_ == State::kOff || k != k_) {
+            if (k != k_) pulled_ = 0;
             k_ = k;
-            Pull();
+            Change(State::kPulling);
         }
         const double slew = kSlewShare * period;
         // The lead followed a slew at a time once locked - the phase's error
@@ -101,17 +104,18 @@ public:
         const double nudge = std::clamp(e * kGain, -slew, slew);
         elapsed_ += nominal;
         if (state_ == State::kPulling) {
+            pulled_ += nominal;
             if (std::fabs(e) < period / 16) {
                 Change(State::kLocked);
                 window_from_ = elapsed_;
                 window_sum_ = 0;
                 window_e_ = e - nudge;
-            } else if (elapsed_ > kPullNs) {
+            } else if (pulled_ > kPullNs) {
                 GiveUp(period);
                 return nominal;
             }
         } else if (std::fabs(e) > period / 8) {
-            Pull();                             // knocked off (a stall): in again
+            Change(State::kPulling);            // knocked off: in again
         } else {
             // Drift: nudges beyond the error they closed (and the lead taken
             // up) - a screen that follows the blanks, its error never closing.
@@ -124,6 +128,7 @@ public:
                 window_from_ = elapsed_;
                 window_sum_ = 0;
                 window_e_ = e - nudge;
+                pulled_ = 0;
             }
         }
         period_ = period;
@@ -133,8 +138,7 @@ public:
 
     /* Pulling in again from here (the timer's own restart after a stall). */
     void Pull() {
-        Change(State::kPulling);
-        elapsed_ = 0;
+        if (state_ != State::kGaveUp) Change(State::kPulling);
     }
 
     State state() const { return state_; }
@@ -152,11 +156,13 @@ private:
     void GiveUp(double period) {
         gave_up_period_ = period;
         Change(State::kGaveUp);
+        pulled_ = 0;
     }
 
     State state_ = State::kOff;
     int k_ = 0;
     double elapsed_ = 0, window_from_ = 0, window_sum_ = 0, gave_up_period_ = 0, period_ = 0;
+    double pulled_ = 0;                 // pulling in, in all, since a lock held
     double lead_ = 0;                   // the lead as far as taken up
     double window_e_ = 0;               // the error expected after the window's first nudge
     std::uint64_t anchor_ = 0;

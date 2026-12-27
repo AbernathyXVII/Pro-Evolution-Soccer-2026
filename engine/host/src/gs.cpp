@@ -452,13 +452,7 @@ void Gs::Touch(u32 bp, u32 bw, u32 psm, u32 x, u32 y, u32 w, u32 h, bool write) 
     if (!on_memory) return;
     last_transfer = TouchSeen{bp, bw, psm, x, y, w, h, write};
     (void)x;
-    // Whole rows of pages: buffers are laid out a page (8 KB, 32 blocks) at a
-    // time, rows of FBW pages, 32 to 128 pixels tall by format.
-    const u32 page_rows = (psm == PSMCT32 || psm == PSMCT24 || psm == PSMZ32 || psm == PSMZ24) ? 32
-                        : (psm == PSMT4) ? 128 : 64;
-    const u32 pages_wide = std::max(1u, (psm == PSMT8 || psm == PSMT4) ? bw / 2 : bw);
-    const u32 rows = (y + h + page_rows - 1) / page_rows;
-    const u32 begin = bp, end = bp + rows * pages_wide * 32;
+    const u32 begin = bp, end = Memory::EndBlock(bp, bw, psm, y + h);
     // Written, which blocks the rectangle covers, whole or in part, a block's
     // pixels at a time (8x8 32-bit, 16x8 16-bit, 16x16 8-bit, 32x16 4-bit):
     // only those in part need what was there (with --gpu, brought back from

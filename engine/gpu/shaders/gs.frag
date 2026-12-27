@@ -60,7 +60,7 @@ layout(push_constant) uniform Params {
                         // by the blender (gs_renderer.cpp's Blender16): 1 S written, 2 added, 3 taken away;
                         // 19 the paint's Fresnel term; 20 modern filtering, 22-24 log2 of its most taps;
                         // 21 a soft particle; 25-26 the player's filter (1 nearest, 2 bilinear,
-                        // 3 trilinear or anisotropic: a replacement's too)
+                        // 3 trilinear or anisotropic: a replacement's too); 27 FBA
 } p;
 
 // What a draw may use, from its parameters (gs_renderer.cpp's Features): a
@@ -390,20 +390,28 @@ vec4 SampleModern(vec2 uv, vec2 dx, vec2 dy, int mxl, float most) {
 
 vec4 Sample(vec2 uv) {
     const uint m = p.bilinear;
-    if (!Has(kMip) || (m & 2u) == 0u) return Sample(uv, 0, Has(kLinear) && (m & 1u) != 0u);
-    const int mxl = int((m >> 2) & 7u);
-    const uint mmin = (m >> 5) & 7u;
-    float lod = float(int(m << 4) >> 20) / 16.0;    // K, 4 fractional bits
-    const float q = coordinate.z != 0.0 ? abs(coordinate.z) : 1.0;     // as the software GS's
-    if (((m >> 9) & 1u) == 0u) lod += -log2(q) * float(1u << ((m >> 10) & 3u));
-    if (lod <= 0.0) return Sample(uv, 0, ((m >> 8) & 1u) != 0u);
-    const bool linear = mmin == 4u || mmin == 5u;
-    if (mmin == 2u || mmin == 4u) return Sample(uv, int(min(floor(lod + 0.5), float(mxl))), linear);
-    lod = min(lod, float(mxl));
-    const int n = int(floor(lod));
-    const float f = lod - float(n);
+    bool linear = Has(kLinear) && (m & 1u) != 0u;
+    int n = 0;
+    float f = 0.0;                                      // how far towards level n + 1
+    if (Has(kMip) && (m & 2u) != 0u) {
+        const int mxl = int((m >> 2) & 7u);
+        const uint mmin = (m >> 5) & 7u;
+        float lod = float(int(m << 4) >> 20) / 16.0;    // K, 4 fractional bits
+        const float q = coordinate.z != 0.0 ? abs(coordinate.z) : 1.0;     // as the software GS's
+        if (((m >> 9) & 1u) == 0u) lod += -log2(q) * float(1u << ((m >> 10) & 3u));
+        linear = lod <= 0.0 ? ((m >> 8) & 1u) != 0u : mmin == 4u || mmin == 5u;
+        if (lod > 0.0) {
+            if (mmin == 2u || mmin == 4u) lod = floor(lod + 0.5);
+            lod = min(lod, float(mxl));
+            n = int(floor(lod));
+            f = lod - float(n);
+        }
+    }
+    // (Two calls for every mode, not one each: a driver writes every call out
+    // in full, and the whole shader's five here by main's five took NVIDIA's
+    // half a minute the first time.)
     const vec4 c0 = Sample(uv, n, linear);
-    if (n >= mxl || f == 0.0) return c0;
+    if (f == 0.0) return c0;
     const vec4 c1 = Sample(uv, n + 1, linear);
     return floor(c0 + (c1 - c0) * f + 0.5);
 }
@@ -415,7 +423,14 @@ layout(location = 0, index = 0) out vec4 colour;
 layout(location = 0, index = 1) out vec4 factor;
 #endif
 
+// The GS's Z is a whole number, tested and stored: the fraction between two
+// vertices' is cut. PES 5 has a whole player within 16 of a 16-bit Z, and what
+// it draws later is meant to cover what it draws before at the same one.
+// (Never nearer than interpolated: still tested before shading.)
+layout(depth_less) out float gl_FragDepth;
+
 void main() {
+    gl_FragDepth = floor(gl_FragCoord.z * 4294967296.0) / 4294967296.0;
     vec4 v = round(shade * 255.0);
     vec4 c = v;
     if (Has(kTextured) && p.textured != 0u) {
@@ -446,20 +461,24 @@ void main() {
             const vec2 r = coordinate.xy / coordinate.z * vec2(TextureSize());
             t = SampleModern(uv, dFdx(r), dFdy(r), int((p.bilinear >> 2) & 7u),
                              float(1u << ((p.blend_ops >> 22) & 7u)));
-        } else if (((p.blend_ops >> 19) & 1u) != 0u) {
+        } else {
             // A car's paint reflecting its sphere map (the Fresnel tag, below):
             // a map drawn each frame, no mipmaps - where it is minified, four
             // taps over the pixel's footprint, as a mip would: no shimmer on
             // a distant or a curved body.
-            const vec2 dx = dFdx(uv), dy = dFdy(uv);
-            if (max(length(dx), length(dy)) > 1.5) {
-                const vec2 a = 0.25 * (dx + dy), b = 0.25 * (dx - dy);
-                t = floor((Sample(uv + a) + Sample(uv + b) + Sample(uv - b) + Sample(uv - a)) * 0.25 + 0.5);
-            } else {
-                t = Sample(uv);
+            int taps = 1;
+            vec2 a = vec2(0.0), b = vec2(0.0);
+            if (((p.blend_ops >> 19) & 1u) != 0u) {
+                const vec2 dx = dFdx(uv), dy = dFdy(uv);
+                if (max(length(dx), length(dy)) > 1.5) {
+                    taps = 4;
+                    a = 0.25 * (dx + dy);
+                    b = 0.25 * (dx - dy);
+                }
             }
-        } else {
-            t = Sample(uv);
+            t = vec4(0.0);
+            for (int i = 0; i < taps; ++i) t += Sample(uv + ((i & 1) == 0 ? a : b) * (i < 2 ? 1.0 : -1.0));
+            if (taps == 4) t = floor(t * 0.25 + 0.5);
         }
         vec3 product = floor(t.rgb * v.rgb / 128.0);
         if (p.tfx == 0u) {
@@ -576,6 +595,8 @@ void main() {
 #endif
     // A 16-bit target keeps the top five bits of each colour byte.
     if (Has(kSixteen) && ((p.blend_ops >> 16) & 1u) != 0u) c.rgb = floor(c.rgb / 8.0) * 8.0;
+    const float as = c.a;                   // (the blend's factor, whatever FBA writes)
+    if (((p.blend_ops >> 27) & 1u) != 0u && c.a < 128.0) c.a += 128.0;
     colour = c / 255.0;
     // A partly masked channel: the target ANDed with what FBMSK keeps, then
     // ORed with the rest of the source's bits (the pipelines' logic ops).
@@ -584,7 +605,7 @@ void main() {
         if (p.logic == 2u) colour = unpackUnorm4x8(packUnorm4x8(c / 255.0) & ~p.keep);
     }
 #ifndef SINGLE_OUTPUT
-    float k = p.fix_factor != 0u ? float(p.fix) : c.a;
+    float k = p.fix_factor != 0u ? float(p.fix) : as;
     factor = vec4(way != 0u ? 1.0 : k / 128.0);
 #endif
 }

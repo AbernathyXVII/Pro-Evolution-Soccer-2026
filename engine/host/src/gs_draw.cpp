@@ -591,13 +591,11 @@ void Gs::Prepare() {
     // The blocks it reads (its texture) and writes (frame and depth, down to
     // the scissor's last row).
     const u32 rows = u32(std::max(0, s.sy1 + 1));
-    s.tex_end = s.tbp + std::max(1u, s.tbw * 64 * s.th * BitsPerPixel(s.tpsm) / 8 / 256);
+    s.tex_end = Memory::EndBlock(s.tbp, s.tbw, s.tpsm, s.th);
     for (u32 n = 1; n < s.levels.count; ++n)        // and its mipmap levels'
-        s.tex_end = std::max(s.tex_end, s.levels.tbp[n] + std::max(1u, std::max(1u, s.levels.tbw[n]) * 64 *
-                                                                            std::max(1u, s.th >> n) *
-                                                                            BitsPerPixel(s.tpsm) / 8 / 256));
-    s.frame_end = s.fbp + std::max(1u, s.fbw * 64 * rows * BitsPerPixel(s.fpsm) / 8 / 256);
-    s.z_end = s.zbp + std::max(1u, s.fbw * 64 * rows * BitsPerPixel(s.zpsm) / 8 / 256);
+        s.tex_end = std::max(s.tex_end, Memory::EndBlock(s.levels.tbp[n], s.levels.tbw[n], s.tpsm, s.th >> n));
+    s.frame_end = Memory::EndBlock(s.fbp, s.fbw, s.fpsm, rows);
+    s.z_end = Memory::EndBlock(s.zbp, s.fbw, s.zpsm, rows);
 }
 
 // TEX1: MMAG (bit 5) filters magnification, MMIN (6-8) minification, chosen by

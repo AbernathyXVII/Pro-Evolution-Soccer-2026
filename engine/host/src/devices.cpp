@@ -561,7 +561,7 @@ void FrameTimes(u64 frame) {
 }
 bool UntilFrameReached() { return g_until_reached; }
 
-// F12 (or L3+R3): the next frame captured whole, for looking into what it
+// F12: the next frame captured whole, for looking into what it
 // drew - captures/<time>-frame<N>/ beside the PC settings: the picture at
 // the internal resolution and at the PS2's, every drawing pass, GS local
 // memory and the GS trace of the frame.
@@ -629,7 +629,7 @@ void FinishCapture(u64 frame) {
         std::fprintf(f, "frame %llu\n%s\nresolution setting: %s\n", static_cast<unsigned long long>(frame),
                      screen.c_str(), Setting("resolution", "original").c_str());
         std::fprintf(f, "files: screen.bmp (as drawn, at the internal resolution), screen_1x.bmp (the PS2's "
-                        "640x448), passes/ (each target as a pass left it, at 1x), gsmem.bin (GS local memory "
+                        "size), passes/ (each target as a pass left it, at 1x), gsmem.bin (GS local memory "
                         "after the frame: engine/tools/gsmem.py), trace.txt (the frame's GS packets and "
                         "primitives), replay.bin (the frames' GS stream: --gs-replay, PS2HOST_REPLAY_GPU, "
                         "PS2HOST_REPLAY_SCALE, PS2HOST_REPLAY_STOP_PRIM)\n");

@@ -829,16 +829,54 @@ A double click now reads the disc as fast as the PC can (`SetFastLoadingDefault`
 has. `fast_loading=off` in pc_settings.ini gives the drive's time back. In virtual time, pressing × all the
 way, "Match start" to the kick-off takes 21.6 seconds instead of 24.8.
 
-The software renderer cannot keep up with the close-ups before the kick-off: a frame there took up to
-140 ms. The game waits for the drawing, so in the window
+## The graphics card draws
 
-- the sound ran dry 5 to 19 times between "Match start" and the kick-off (four runs), once in the main menu and
-  never in play;
-- the match takes longer to load. The enter overlay has a list of 16 loads (0x008BC9D0) and moves it on once per
-  step of the game, and it draws the scene behind the black screen too: 10.4 seconds of black instead of 6.4.
-  It also waits there for the music to stop (0x002C68B0).
+Since 2026-12-26 a double click opens the Vulkan window and the GPU draws the GS (`--window --gpu
+--audio`, engine/docs/GPU.md). Without a Vulkan driver the log says so, and the window is GDI's and the
+drawing the software renderer's, as before.
 
-In the menus and in play the window holds 50 frames a second, the drawing thread half busy.
+The software renderer could not keep up with the close-ups before the kick-off, up to 140 ms a frame, and
+the sound ran dry 5 to 19 times there. Now the window shows 50 pictures a second from the first logo into
+the match, at 4x the resolution too. They come 21 ms apart at most (35 once, the first time a driver sees
+the game) and the sound never runs dry. The match loads sooner too, 7.2 seconds of black instead of 10.4:
+the enter overlay has a list of 16 loads (0x008BC9D0), moves it on once per step of the game and draws the
+scene behind the black screen. It also waits there for the music to stop (0x002C68B0).
+
+The eight roads drawn by the GPU, 3,433 pictures, were compared with the software renderer's. Two things
+differ in more than 0.1% of the pixels. One is loads and fades, where the old references draw only the last
+four frames; they agree when every frame is drawn. The other is the thin frame of the emblem editor: a line
+halfway between two pixels goes to the right one in software and to the left one on the GPU, and which the
+PS2 takes is not known. Five things were wrong on the way there, all in the engine:
+
+- The text of "Connect to network" was torn. A texture's memory was counted as so many bytes in a row, but
+  it is laid out in pages and ends where the last one does (`Memory::EndBlock`).
+- The background of the close-ups was sharp. The game marks the pixels out of focus by copying the
+  picture's alpha onto itself with FBA on, which sets its top bit, then draws a blurred copy where that bit
+  is set. The GPU ignored FBA.
+- Dark splinters showed over shirts and shorts, and a wedge in a replay. The GS's Z is a whole number, tested
+  and stored, and the GPU kept the fraction between two vertices'. This game's Z buffer has 16 bits, and in a
+  close-up a whole player stands within 16 of it: what is drawn later must cover what was drawn before at the
+  same Z. gs.frag now cuts the fraction. Some close-ups still have shorts showing through the hem of the shirt,
+  the same in both renderers: the two have the same Z there and the shorts are drawn after.
+- The window left out the bottom of the picture: it showed 448 lines at most, NTSC's, and this game draws 512.
+- The first start on a PC stood still for 47 seconds. The driver was compiling the whole shader, twice: it
+  held 32 copies of the texture filter, one for each call. With the calls in loops it takes half a second.
+  The port also names the seven blends the game uses (`SetGpuPipelineHints`), so their shaders are ready
+  2.6 seconds after the start and no match waits for one.
+
+SDL reads the controllers now, PlayStation's too. The two-seat cases (two players, one of them unplugged
+and plugged in again, or gone for good) went again on it, with fake XInput pads. An Xbox One Elite 2 works,
+plugged in before or after the start; no PlayStation pad has been tried, nor two real ones.
+
+Fullscreen takes 100 or 50 Hz where the screen has them: 2560x1440 at 100 Hz on a real one. That screen has
+a variable refresh, so it follows the pictures while the game's clock tries to follow it (refresh_lock.h).
+The clock was meant to give up after ten seconds, but the count started again whenever the screen's timing
+was lost, every second or two, and the speed wavered by up to half a percent. The count now goes on across
+those losses. A simulated screen gave the same log as the real one, and the test comes from it.
+
+To look into one frame: `PS2HOST_CAPTURE_FRAME=N` in a `--gpu` run, then `--gs-replay` on its replay.bin,
+with `PS2HOST_REPLAY_GPU=1` for the GPU, stopped at a primitive with `PS2HOST_REPLAY_STOP_PRIM`. Each takes
+under a second.
 
 ## Where the FPU is not IEEE
 

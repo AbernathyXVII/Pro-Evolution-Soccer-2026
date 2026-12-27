@@ -60,6 +60,11 @@ public:
     /* The same from the manual's block and column tables, step by step:
        Address is it precomputed a page at a time (tests compare the two). */
     static u32 AddressReference(u32 bp, u32 bw, u32 x, u32 y, u32 psm, u32* nibble);
+    /* The block past the last of a buffer's first `rows` rows: whole pages, as
+       they are laid out. (Not the rows' bytes from bp on: a low, wide buffer is
+       spread over all its pages - PES 5's lines of text, 512x16 at 4 bits, are
+       4 KB in four of them.) */
+    static u32 EndBlock(u32 bp, u32 bw, u32 psm, u32 rows);
 
 private:
     std::vector<u8> bytes_;

@@ -208,6 +208,16 @@ void DepthTested(ps2gpu::GsRenderer& renderer) {
     greater.ztst = 3;
     DepthRect(renderer, greater, 0, 32, 32, 64, 0x300000, Rgba(0, 0xFF, 0xFF, 0x80));
     Check(Pixel(renderer, 0x50, 4, 36) == Rgba(0xFF, 0xFF, 0, 0x80), "GREATER fails an equal Z");
+    // Between two vertices' Z the GS keeps the whole part: from 1000 to 1001 it is 1000, and a later 1000 covers it.
+    const ps2gpu::GsVertex slope[3] = {{0, 0, 1000, 0xFF, 0, 0, 0x80, 0, 0, 1},
+                                       {64, 0, 1001, 0xFF, 0, 0, 0x80, 0, 0, 1},
+                                       {0, 64, 1001, 0xFF, 0, 0, 0x80, 0, 0, 1}};
+    ps2gpu::GsDrawState sloped = state;
+    sloped.fbp = 0x52;
+    sloped.zbp = 0x62;
+    renderer.DrawTriangles(sloped, slope, 3);
+    DepthRect(renderer, sloped, 0, 0, 64, 64, 1000, Rgba(0, 0xFF, 0, 0x80));
+    Check(Pixel(renderer, 0x52, 20, 20) == Rgba(0, 0xFF, 0, 0x80), "a Z between two vertices' is a whole number");
     // ZMSK: tested, not written.
     ps2gpu::GsDrawState masked = state;
     masked.depth_write = false;
@@ -228,7 +238,7 @@ void DepthTested(ps2gpu::GsRenderer& renderer) {
     Check(renderer.ReadDepth(0x61, 64, 64, &back) && back.size() == 64 * 64, "a depth buffer reads back");
     Check(back[40 * 64 + 40] == 0x800000, "...uploaded Z as it was");
     Check(back[4 * 64 + 4] == 0x900000, "...drawn Z as the GS's Z");
-    Check(!renderer.ReadDepth(0x62, 64, 64, &back), "...and a buffer never made does not");
+    Check(!renderer.ReadDepth(0x63, 64, 64, &back), "...and a buffer never made does not");
 }
 
 void AlphaFailWrites(ps2gpu::GsRenderer& renderer) {
@@ -384,6 +394,10 @@ void PerPixelBlending(ps2gpu::GsRenderer& renderer) {
     Rect(renderer, pabe, 32, 0, 64, 32, Rgba(0, 0, 0, 0x40));
     Check(Near(Pixel(renderer, 0x7E, 4, 4), Rgba(0x80, 0x80, 0x80, 0x80)), "PABE: As 0x80 blends");
     Check(Pixel(renderer, 0x7E, 36, 4) == Rgba(0, 0, 0, 0x40), "PABE: As below 0x80 does not");
+    ps2gpu::GsDrawState fba = state;
+    fba.blend = fba.fba = true;                     // (Cs - Cd) * As + Cd, As half
+    Rect(renderer, fba, 0, 32, 32, 64, Rgba(0, 0, 0, 0x40));
+    Check(Near(Pixel(renderer, 0x7E, 4, 36), Rgba(0x80, 0x80, 0x80, 0xC0)), "FBA sets alpha's top bit, the blend by As as it was");
 }
 
 void Masked(ps2gpu::GsRenderer& renderer) {

@@ -136,25 +136,11 @@ using gs::u64;
 
 u32 Bits(u64 value, int low, int count) { return u32((value >> low) & ((1ull << count) - 1)); }
 
-/* Bits a pixel of a format takes in local memory (the 8H/4HL/4HH formats live
-   in 32-bit pixels). */
-u32 PixelBits(u32 psm) {
-    switch (psm) {
-        case gs::PSMCT16: case gs::PSMCT16S: case gs::PSMZ16: case gs::PSMZ16S: return 16;
-        case gs::PSMT8: return 8;
-        case gs::PSMT4: return 4;
-        default: return 32;
-    }
-}
-
 bool Is16(u32 psm) { return psm == gs::PSMCT16 || psm == gs::PSMCT16S || psm == gs::PSMZ16 || psm == gs::PSMZ16S; }
 
-/* The blocks a buffer's first `rows` rows take: whole rows of pages (32 blocks
-   each), FBW pages wide. */
+/* The blocks a frame's (or a depth buffer's) first `rows` rows take. */
 std::pair<u32, u32> Blocks(u32 fbp, u32 fbw, u32 psm, u32 rows) {
-    const u32 page_rows = Is16(psm) ? 64 : 32;
-    const u32 begin = fbp * 32;
-    return {begin, begin + std::max(1u, (rows + page_rows - 1) / page_rows) * std::max(1u, fbw) * 32};
+    return {fbp * 32, gs::Memory::EndBlock(fbp * 32, fbw, psm, rows)};
 }
 
 u32 To16(u32 c) {
@@ -1010,10 +996,8 @@ u64 CachedTexture(Bridge& b, const gs::Context& c, u64 texa, u32 tw, u32 th) {
         t.begin = 16384;
         t.end = 0;
         for (u32 n = 0; n < mips.count; ++n) {
-            const u32 h = std::max(1u, th >> n);
             t.begin = std::min(t.begin, mips.tbp[n]);
-            t.end = std::max(t.end, std::min(16384u, mips.tbp[n] + std::max(1u, std::max(1u, mips.tbw[n]) * 64 * h *
-                                                                                    PixelBits(psm) / 8 / 256 + 32)));
+            t.end = std::max(t.end, std::min(16384u, gs::Memory::EndBlock(mips.tbp[n], mips.tbw[n], psm, th >> n)));
         }
         b.IndexTexture(&t, true);
     } else {
@@ -1787,7 +1771,8 @@ void OnDraw(const gs::Gs::DrawCall& call) {
     u64 regs[12];
     auto gather = [&] {
         const u64 now[12] = {call.prim, c.frame, c.scissor, c.tex0, c.tex1, c.clamp, c.alpha, c.test, c.zbuf,
-                             call.texa, call.fogcol | (u64(call.pabe) << 63), c.miptbp1 ^ (c.miptbp2 * 31)};
+                             call.texa, call.fogcol | (u64(call.pabe) << 63) | (c.fba & 1) << 62,
+                             c.miptbp1 ^ (c.miptbp2 * 31)};
         std::memcpy(regs, now, sizeof regs);
     };
     if (!same_registers) gather();
@@ -1826,6 +1811,7 @@ void OnDraw(const gs::Gs::DrawCall& call) {
     state.fbw = std::max(1u, Bits(c.frame, 16, 6));
     state.psm = frame_psm;
     state.fbmsk = u32(c.frame >> 32);
+    state.fba = c.fba & 1;
     state.width = frame_width;
     state.height = frame_height;
     state.scissor_x0 = scissor_x0;
@@ -1974,7 +1960,7 @@ void OnDraw(const gs::Gs::DrawCall& call) {
                 // is uploaded into, or a draw since went into the texture's blocks.
                 const auto key = std::make_tuple(c.tex0, c.clamp, call.texa, gs::TheGs().uploads());
                 const u32 tbp = Bits(c.tex0, 0, 14);
-                const u32 tex_blocks = std::max(1u, Bits(c.tex0, 14, 6) * 64 * th * PixelBits(tex_psm) / 8 / 256);
+                const u32 tex_blocks = gs::Memory::EndBlock(tbp, Bits(c.tex0, 14, 6), tex_psm, th) - tbp;
                 if (key != s.texture_state || s.drawn_into(tbp, tex_blocks)) {
                     std::vector<u32> pixels;
                     u32 w = 0, h = 0;
@@ -2117,7 +2103,7 @@ void OnDraw(const gs::Gs::DrawCall& call) {
         if (state.texture_target && tex_source == target) may = false;
         if (may && state.textured && !state.texture_target) {
             const u32 tbp = Bits(c.tex0, 0, 14), tbw = Bits(c.tex0, 14, 6), tpsm = Bits(c.tex0, 20, 6);
-            const u32 tend = std::min(16384u, tbp + std::max(1u, tbw * 64 * th * PixelBits(tpsm) / 8 / 256 + 32));
+            const u32 tend = std::min(16384u, gs::Memory::EndBlock(tbp, tbw, tpsm, th));
             // Over the rows a fast primitive can draw (it reaches no further
             // than this one's rows), not all the target could hold: the
             // race keeps textures past its depth buffer's 448 rows.
@@ -2182,7 +2168,8 @@ void OnDraw(const gs::Gs::DrawCall& call) {
     e.x1 = std::max(e.x1, x1);
     e.y1 = std::max(e.y1, y1);
     u32& blocks = s.since_decode[state.fbp * 32];
-    blocks = std::max(blocks, std::max(1u, state.fbw * 64 * e.y1 * PixelBits(state.psm) / 8 / 256));
+    const auto [first, end] = Blocks(state.fbp, state.fbw, state.psm, e.y1);
+    blocks = std::max(blocks, end - first);
 }
 
 /* `alpha`: the pixels' own (else opaque). */
@@ -2296,10 +2283,10 @@ void PresentGpuPicture(ps2gpu::Display& display, u64 due_ns) {
         u32 w = 0, h = 0;
         if (found != g_bridge->owned.end() && !found->second.stale &&
             g_bridge->renderer->DisplayTarget(fbp, fbw, psm, &image, &layout, &w, &h)) {
-            // The target's own pixels, as many as the picture's 640x448 at the
+            // The target's own pixels, as many as the picture's at the
             // internal resolution.
             const u32 k = g_bridge->renderer->Scale();
-            const u32 lines = std::min(gs::TheGs().ShownLines(), 448u);    // 224 in field mode
+            const u32 lines = gs::TheGs().ShownLines();     // 448, 224 in field mode, 512 in a PAL game
             if (due_ns) display.PresentImageAt(image, layout, std::min(w, 640u * k), std::min(h, lines * k), due_ns);
             else display.PresentImage(image, layout, std::min(w, 640u * k), std::min(h, lines * k));
             return;
@@ -2394,7 +2381,7 @@ bool StartGpuRenderer(std::string* error, GpuMode mode, bool show) {
             std::vector<u32> rgba;
             u32 w = 0, h = 0;
             if (!g_bridge->renderer->ReadTarget(fbp, fbw, psm, &rgba, &w, &h)) return false;
-            const u32 shown_w = std::min(w, 640u), shown_h = std::min(h, 448u);
+            const u32 shown_w = std::min(w, 640u), shown_h = std::min(h, gs::TheGs().ShownLines());
             pixels->resize(std::size_t(shown_w) * shown_h);
             for (u32 y = 0; y < shown_h; ++y)
                 for (u32 x = 0; x < shown_w; ++x) {
@@ -2471,11 +2458,11 @@ std::string GpuCaptureScreen(const std::string& dir) {
     std::vector<u32> pixels;
     u32 w = 0, h = 0;
     char text[160];
-    const u32 k = s.renderer->Scale();
+    const u32 k = s.renderer->Scale(), lines = gs::TheGs().ShownLines();
     if (s.renderer->ReadTargetFull(fbp, fbw, psm, &pixels, &w, &h))
-        WriteBmp(dir + "/screen.bmp", pixels, w, std::min(w, 640u * k), std::min(h, 448u * k));
+        WriteBmp(dir + "/screen.bmp", pixels, w, std::min(w, 640u * k), std::min(h, lines * k));
     if (s.renderer->ReadTarget(fbp, fbw, psm, &pixels, &w, &h))
-        WriteBmp(dir + "/screen_1x.bmp", pixels, w, std::min(w, 640u), std::min(h, 448u));
+        WriteBmp(dir + "/screen_1x.bmp", pixels, w, std::min(w, 640u), std::min(h, lines));
     std::snprintf(text, sizeof text, "shown: FBP %X FBW %u PSM %02X; internal resolution %ux", unsigned(fbp),
                   unsigned(fbw), unsigned(psm), unsigned(k));
     return text;
@@ -2489,7 +2476,7 @@ bool GpuShownPicture(std::vector<u32>* pixels, u32* width, u32* height) {
     u32 w = 0, h = 0;
     if (!g_bridge->renderer->ReadTarget(fbp, fbw, psm, &all, &w, &h)) return false;
     *width = std::min(w, 640u);
-    *height = std::min(h, 448u);
+    *height = std::min(h, gs::TheGs().ShownLines());
     pixels->resize(std::size_t(*width) * *height);
     for (u32 y = 0; y < *height; ++y)
         std::copy_n(all.begin() + std::size_t(y) * w, *width, pixels->begin() + std::size_t(y) * *width);

@@ -90,10 +90,13 @@ proved itself in PCSX2's hardware renderers, made smaller:
   on the GPU yet they are the same), KEEP and ZB_ONLY discard.
 * Depth: a D32_SFLOAT buffer per ZBP (and one per target for draws that test
   nothing, since dynamic rendering keeps one attachment layout), holding
-  Z / 2^32 - exact for Z24 and Z16, rounded past 24 bits for Z32. ZTST NEVER,
-  ALWAYS, GEQUAL, GREATER and ZMSK are dynamic state (Vulkan 1.3), not
-  pipelines. `UploadDepth` loads a buffer from local memory's Z; the shadow
-  mode does so for each buffer at its first use in a frame.
+  Z / 2^32 - exact for Z24 and Z16, rounded past 24 bits for Z32. A pixel's Z
+  is cut to a whole number (gs.frag's gl_FragDepth, `depth_less`: still tested
+  before shading), as the GS tests and stores it: with a 16-bit Z the ties
+  decide what covers what. ZTST NEVER, ALWAYS, GEQUAL, GREATER and ZMSK are
+  dynamic state (Vulkan 1.3), not pipelines. `UploadDepth` loads a buffer from
+  local memory's Z; the shadow mode does so for each buffer at its first use
+  in a frame.
 * AFAIL exactly: a batch whose alpha test can fail draws twice - the passing
   pixels with everything, then the failing ones with what AFAIL keeps
   (FB_ONLY colour, ZB_ONLY depth, RGB_ONLY colour without alpha), the shader

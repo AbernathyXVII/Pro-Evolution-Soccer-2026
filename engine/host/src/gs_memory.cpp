@@ -228,6 +228,12 @@ u32 Memory::Address(u32 bp, u32 bw, u32 x, u32 y, u32 psm, u32* nibble) {
     return (page * 256 + within) & kMask;
 }
 
+u32 Memory::EndBlock(u32 bp, u32 bw, u32 psm, u32 rows) {
+    const PageTable* t = TableFor(psm);
+    const u32 page_rows = t ? t->height : 32, across = t && t->half_width ? bw / 2 : bw;
+    return bp + std::max(1u, (rows + page_rows - 1) / page_rows) * std::max(1u, across) * 32;
+}
+
 u32 Memory::Read(u32 bp, u32 bw, u32 x, u32 y, u32 psm) const {
     u32 nibble = 0;
     const u32 a = Address(bp, bw, x, y, psm, &nibble);

@@ -711,6 +711,7 @@ bool PumpWindow() {
 #ifdef PS2HOST_VULKAN
     if (g_display) {
         if (!g_display->Pump()) g_closed = true;
+        g_display->SetGameRate(float(1e9 / double(FieldNs())));     // (the game may change it: SetGsCrt)
         KeepFullscreenSetting();
         if (g_display->TakeCapture()) RequestCapture();
         UpdatePcMenu();                     // F9: the PC settings panel (pc_menu.cpp)
@@ -982,6 +983,7 @@ void PresentFrame() {
             g_closed = true;
             return;
         }
+        g_display->SetGameRate(float(1e9 / double(FieldNs())));
         KeepFullscreenSetting();
         std::vector<u32> pixels;
         u32 w = 0, h = 0;

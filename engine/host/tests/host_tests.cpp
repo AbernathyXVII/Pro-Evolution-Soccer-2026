@@ -38,6 +38,7 @@
 #include "ps2rt/generated.h"
 
 #if PS2HOST_VULKAN
+#include "ps2gpu/display.h"
 #include "ps2gpu/gs_renderer.h"
 #include "ps2gpu/vblank_fit.h"
 #endif
@@ -521,6 +522,20 @@ void GsLayoutsArePermutations() {
                 ++wrong;
         }
     Check(wrong == 0, "GS addresses from precomputed pages match the step-by-step layout");
+    // Where a buffer's first rows end: past every one of their pixels, by less
+    // than a page - low, wide ones (a line of text) as well as tall ones.
+    bool ends = true;
+    for (u32 psm : psms)
+        for (u32 bw : {2u, 8u})
+            for (u32 rows : {1u, 16u, 100u, 256u}) {
+                u32 last = 0, nibble = 0;
+                for (u32 y = 0; y < rows; ++y)
+                    for (u32 x = 0; x < bw * 64; ++x)
+                        last = std::max(last, Memory::Address(64, bw, x, y, psm, &nibble) / 256);
+                const u32 end = Memory::EndBlock(64, bw, psm, rows);
+                ends = ends && last < end && end - last <= 32;
+            }
+    Check(ends, "GS buffers end where their last page does");
     // A row's run (image transfers) stores what one pixel at a time stores.
     auto one = std::make_unique<Memory>(), run = std::make_unique<Memory>();
     for (u32 psm : psms)
@@ -2622,6 +2637,26 @@ void BlanksLockToTheScreen() {
     // The screen's mode changed (60 Hz): again, and right.
     for (int n = 0; n < 200; ++n) fit.Add(std::uint64_t(start + 1e10 + n * (1e9 / 60.0)), 1e9 / 60.0);
     Check(fit.Valid() && std::fabs(fit.Period() - 1e9 / 60.0) < 50.0, "vblank fit: a new mode's period");
+    // A VRR screen through that fit, each picture shown twice, from 3 ms after its blank: under the nudges it leaves
+    // its line, and its timing is lost for a moment again and again. Given up all the same, and for good.
+    ps2gpu::VblankFit following;
+    rl::Lock chaser;
+    double shown = 0;
+    int chasing = 0;
+    next = 1e9;
+    for (int blank = 0; blank < 50 * 60; ++blank) {
+        if (shown > 0) following.Add(std::uint64_t((shown + next + 3e6) / 2), 10e6);
+        shown = next + 3e6;
+        following.Add(std::uint64_t(shown), 10e6);
+        next += chaser.Step(20e6, std::uint64_t(next), following.Valid(), following.Period(), following.Anchor());
+        if (blank >= 50 * 40 && chaser.state() != rl::Lock::State::kGaveUp) ++chasing;
+    }
+    Check(chasing == 0, "refresh lock: gives up on a screen that follows, its timing lost on the way");
+    using ps2gpu::EvenRefresh;
+    Check(EvenRefresh(60, 59.94f) && EvenRefresh(120, 59.94f) && !EvenRefresh(100, 59.94f) && !EvenRefresh(144, 59.94f),
+          "fullscreen's refresh: 60 and 120 Hz for NTSC's rate");
+    Check(EvenRefresh(50, 50) && EvenRefresh(100, 50) && !EvenRefresh(60, 50) && !EvenRefresh(120, 50) && !EvenRefresh(165, 50),
+          "fullscreen's refresh: 50 and 100 Hz for PAL's");
 #endif
 }
 

@@ -217,6 +217,12 @@ public:
         if (Fullscreen()) SetFullscreen(true);
     }
     bool keep_refresh_ = false;         // SetKeepRefresh's
+    void SetGameRate(float hz) override {
+        if (game_hz_ == hz) return;
+        game_hz_ = hz;
+        if (Fullscreen()) SetFullscreen(true);
+    }
+    float game_hz_ = 59.94f;            // SetGameRate's
     std::atomic<float> refresh_hz_{0.0f};       // Pump's
     unsigned refresh_looks_ = 0;
     Pacing TakePacing() override;
@@ -1857,27 +1863,23 @@ void VulkanDisplay::SetVrr(bool on) {
 }
 
 /* The display mode fullscreen takes: the desktop's resolution at a refresh
-   that the game's ~60 frames a second divide evenly (120 Hz, else 60 Hz),
-   not above the desktop's - null for the desktop's own (borderless), when it
-   is such a rate already or the display offers none. On a 144 Hz display a
-   frame took two refreshes, then three (14 and 21 ms): a judder no pacing
-   undoes. */
-const SDL_DisplayMode* EvenMode(SDL_Window* window) {
+   that the game's frames a second divide evenly (60: 120 Hz, else 60 Hz; 50:
+   100 Hz, else 50 Hz), not above the desktop's - null for the desktop's own
+   (borderless), when it is such a rate already or the display offers none. On
+   a 144 Hz display a frame took two refreshes, then three (14 and 21 ms): a
+   judder no pacing undoes. */
+const SDL_DisplayMode* EvenMode(SDL_Window* window, float game_hz) {
     const SDL_DisplayID id = SDL_GetDisplayForWindow(window);
     const SDL_DisplayMode* desktop = id ? SDL_GetDesktopDisplayMode(id) : nullptr;
     if (!desktop) return nullptr;
-    auto even = [](float hz) {
-        const int n = int(hz / 60.0f + 0.5f);
-        return n >= 1 && std::fabs(hz - 60.0f * float(n)) < 0.6f * float(n);
-    };
-    if (even(desktop->refresh_rate)) return nullptr;
+    if (EvenRefresh(desktop->refresh_rate, game_hz)) return nullptr;
     int count = 0;
     SDL_DisplayMode** modes = SDL_GetFullscreenDisplayModes(id, &count);
     static SDL_DisplayMode chosen;
     const SDL_DisplayMode* best = nullptr;
     for (int i = 0; modes && i < count; ++i) {
         const SDL_DisplayMode* m = modes[i];
-        if (m->w != desktop->w || m->h != desktop->h || !even(m->refresh_rate)) continue;
+        if (m->w != desktop->w || m->h != desktop->h || !EvenRefresh(m->refresh_rate, game_hz)) continue;
         if (m->refresh_rate > desktop->refresh_rate + 0.5f) continue;
         if (!best || m->refresh_rate > best->refresh_rate) best = m;
     }
@@ -1889,7 +1891,7 @@ const SDL_DisplayMode* EvenMode(SDL_Window* window) {
 void VulkanDisplay::SetFullscreen(bool on) {
     if (!window_) return;
     if (on) {
-        const SDL_DisplayMode* mode = keep_refresh_ ? nullptr : EvenMode(window_);
+        const SDL_DisplayMode* mode = keep_refresh_ ? nullptr : EvenMode(window_, game_hz_);
         SDL_SetWindowFullscreenMode(window_, mode);
         if (mode)
             std::fprintf(stderr, "[display] fullscreen at %dx%d, %.2f Hz\n", mode->w, mode->h,
@@ -1967,13 +1969,6 @@ bool VulkanDisplay::Pump() {
         if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_F12) capture_ = true;
         if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_TAB) texture_pack_ = true;
         if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == SDL_SCANCODE_F1) fps_toggle_ = true;
-        if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
-            (e.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK || e.gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK)) {
-            SDL_Gamepad* pad = SDL_GetGamepadFromID(e.gbutton.which);
-            if (pad && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_LEFT_STICK) &&
-                SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_RIGHT_STICK))
-                capture_ = true;
-        }
         if (e.type == SDL_EVENT_MOUSE_MOTION) MouseAt(e.motion.x, e.motion.y);
         if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_UP) {
             MouseAt(e.button.x, e.button.y);

@@ -188,7 +188,7 @@ std::vector<std::string> PlayArguments(const char* self) {
     };
     if (memory_card_is_preconnected)
         args.insert(args.end(), {"--setting", "mcserv.present_as_existing=on"});
-    args.insert(args.end(), {"--window", "--audio", "--timeout", "315360000"}); // ten years
+    args.insert(args.end(), {"--window", "--gpu", "--audio", "--timeout", "315360000"}); // ten years
     return args;
 #else
     return {self};

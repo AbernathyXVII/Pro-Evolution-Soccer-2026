@@ -11,6 +11,7 @@
 #ifndef PS2GPU_DISPLAY_H
 #define PS2GPU_DISPLAY_H
 
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -18,6 +19,13 @@
 #include <vector>
 
 namespace ps2gpu {
+
+/* Whether a screen's refresh is a whole number of times the game's rate
+   (within 1%: 60 Hz for 59.94). */
+inline bool EvenRefresh(float refresh_hz, float game_hz) {
+    const int n = int(refresh_hz / game_hz + 0.5f);
+    return n >= 1 && std::fabs(refresh_hz - game_hz * float(n)) < 0.01f * game_hz * float(n);
+}
 
 class Display {
 public:
@@ -101,9 +109,12 @@ public:
     /* Fullscreen (borderless, the desktop's resolution) or a window. */
     virtual void SetFullscreen(bool on) { (void)on; }
     /* Fullscreen at the desktop's own refresh (a high frame rate that
-       follows the screen: 144 Hz kept), not one that 60 divides evenly (120
-       Hz on a 144 Hz screen, the default); taken again now if fullscreen. */
+       follows the screen: 144 Hz kept), not one the game's rate divides evenly
+       (120 Hz on a 144 Hz screen, the default); taken again now if fullscreen. */
     virtual void SetKeepRefresh(bool keep) { (void)keep; }
+    /* The game's pictures a second (59.94 until told; PAL's 50): the rate
+       fullscreen's refresh goes by; taken again now if fullscreen. */
+    virtual void SetGameRate(float hz) { (void)hz; }
     virtual bool Fullscreen() const { return false; }
     /* The picture's shape on the screen, width over height: 4:3 as a
        television showed it (the default), 16:9, or 0 - the window's own
@@ -125,7 +136,7 @@ public:
     }
     /* The window's title (taken up by the window's own thread, in Pump). */
     virtual void SetTitle(const std::string& title) { (void)title; }
-    /* F12, or L3 with R3 on a controller, since the last call: a capture asked for. */
+    /* F12 since the last call: a capture asked for. */
     virtual bool TakeCapture() { return false; }
     /* Tab since the last call: the texture pack turned on or off. */
     virtual bool TakeTexturePackToggle() { return false; }

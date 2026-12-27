@@ -91,7 +91,7 @@ std::string OnOff(bool on) { return on ? "on" : "off"; }
 const std::vector<Choice>& Choices() {
     static const std::vector<Choice> choices = {
         {"Resolution", {"original", "2x", "3x", "4x", "display"},
-         {"Original (640x448)", "2x", "3x", "4x", "The screen's"},
+         {"Original", "2x", "3x", "4x", "The screen's"},
          [] { return Setting("resolution", "original"); },
          [](const std::string& v) { SetSetting("resolution", v); },
          "RESOLUTION", {"1X", "2X", "3X", "4X", "AUTO"}, "The resolution the game is drawn at."},
