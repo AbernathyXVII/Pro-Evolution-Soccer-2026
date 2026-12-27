@@ -49,6 +49,8 @@ Files beside the executable
 
   pc_settings.ini   your settings, and where your disc image is
   save\             the game's saves: bring it along to a new version
+  emblems.bin       optional, not included: the clubs' own crests, made from your
+                    pictures with games/pes5/tools/emblems.py in the source
   *.log             what the last run did (useful in a bug report)
 
 

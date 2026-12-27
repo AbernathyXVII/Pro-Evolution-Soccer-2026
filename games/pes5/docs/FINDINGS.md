@@ -339,16 +339,17 @@ and then from 19800 to 27600; the rest of it:
 | 6400, 6600, 6800 | × | cursor back to the top, formation screen, "Match start" |
 | 19400 | START | ends the first half's highlights, which loop, and opens "Half Time" |
 | 19800 | × | "Begin the second half" |
-| 35000 | START | ends the second half's highlights and opens "To Extra Time" (0-0) |
+| 35000, 35060 | START | ends the second half's highlights and opens "To Extra Time" (0-0); a fade does not hear it, so twice |
 | 35200-35400 | down 4 times, × | "To Mode Select menu" |
 | 35700, 35900 | up, × | "Yes" |
 
 Cycle 553 stopped in the second half and translated 0x0027F370 and 0x001BFF14.
 Cycles 554 and 555 ran to the end of the road: 8,868 functions and no stop. With the
-sound the match is another one, 0-0 as well: 8,630 functions. The
-first 8 minutes of extra time (× on "To Extra Time") use no function that this
-road does not. A picture now and then is all black. With one every 20 frames from
-29500 on, each of those falls between two scenes: they are the game's own fades.
+sound the match is another one, 0-0 as well: 8,630 functions. With the stadiums' real
+names it is another again, still 0-0: 8,750. The first 8 minutes of extra time (× on
+"To Extra Time") use no function that this road does not. A picture now and then is
+all black. With one every 20 frames from 29500 on, each of those falls between two
+scenes: they are the game's own fades.
 
 MATCH's other entries, Memorial Match and the two quick starts, are in "Options". Of
 Network only the first pages were seen.
@@ -356,17 +357,18 @@ Network only the first pages were seen.
 ## The pause menu
 
 START opens the pause menu in play. START again, or triangle, goes back to the
-match. A second road opens it at frame 12700, on a goal kick of ours, and goes
-through every entry, to frame 20200: 8,585 functions and no stop. Until the sound
-it opened it at 9500, on a throw-in (cycle 556).
+match. A second road opens it at frame 12700, with the ball out, and goes through
+every entry, to frame 20560: 8,383 functions and no stop. It is a throw-in since the
+stadiums have their real names, a goal kick of ours before; until the sound it was a
+throw-in at 9500 (cycle 556).
 
 | Frame | Entry | What the road does |
 |---|---|---|
 | 12740 | Formation Settings | opens its nine pages, Change Player to Controls |
 | 14700 | Change Player | one substitution; its scene plays when the match goes on |
 | 15340-17160 | Player Settings, Camera Type, Screen Settings, Sound Settings, Button Configuration, Command list | opens each; changes the camera (Wide) and the radar's colour |
-| 18400 | Replay | greyed out with a dead ball: START opens the menu again in play; square saves the replay on the card |
-| 19400 | Quit match | "To Mode Select menu": saves the options, then the main menu |
+| 18760 | Replay | greyed out with a dead ball: START opens the menu again in play; square saves the replay on the card |
+| 19760 | Quit match | "To Mode Select menu": saves the options, then the main menu |
 
 The row after Formation Settings is empty at a goal kick. A throw-in has "Select thrower"
 there, which cycle 556 opened, and a corner "Select Kicker". Opened at
@@ -948,6 +950,42 @@ longest name; the museum; League's list in the other three languages. The news t
 Against the references made before, the roads' pictures differ where a name is, and in Edit's juggling player, who
 starts a little sooner. Texts of other lengths lay out the game's heap another way, and there a file read before is
 still in memory.
+
+## The clubs' names and crests
+
+69 clubs are on the disc without a licence, with a name, three letters and an emblem that Konami made up. Since
+2026-12-27 they have their own (clubs.h), and 22 stadiums have their names. A name or an emblem made in Edit stays, and
+nothing of a save changes.
+
+- The table of the teams is at 0x003A6D80, 16 bytes each: the name, the letters, the nationality, the emblem (the team
+  less 0x40) and flags, of which the lowest says licensed. Name and letters are pointers, so ours go in before main
+  (0x0011FA10). What Edit gave is elsewhere, 0x8C bytes a club from *0x004F17F8 with a flag at +0x6E, and the game looks
+  there first. It copies names into 0x31 bytes and letters into four, and squeezes a name too wide for its place.
+- The letters tell the clubs apart in the formation screens, at half and full time, in the tables and in the saves, so
+  no two are the same: the usual ones of Liverpool, Portsmouth and Sparta Praha are those of Livorno, Porto and Sparta
+  Rotterdam, which have the licence and keep them.
+- The stadiums' names are copied into 35 places of 61 bytes at *0x004F17CC, followed by which of them the player gave;
+  the option file has both. 0x00223420 says where a name is, for the screens and for Edit's "default name", which writes
+  there. The table at 0x0037CA60 (20 bytes: the name, whether it is hidden, the picture, the capacity, the year, the
+  part of the world) tells which stadium one is: 1910 and 67,000 is Old Trafford. Seven names are left as they were,
+  because the stadium is made up or could not be told.
+- 0_TEXT.AFS has the emblems at 464, 32x32, and at 466, 64x64, 8 bits a pixel. 0x001D9170 unpacks one into the
+  scratchpad and gives its picture the pixels (0x00150900) and the palette (0x001507F0). The disc's share one palette,
+  but every picture gets a copy, so each crest has its own. Whatever shows an emblem starts from there: the menus, the
+  flags, the pitch, the score.
+
+The crests belong to the clubs, so they are not in the repository. The game reads them from emblems.bin, beside the save
+folder, and a club that is not in it keeps the disc's emblem. tools/emblems.py makes the file from a folder of PNGs, with
+the measures of the licensed ones: 62 of 64 rows (30 of 32), 7/8 as wide as they are, since 512x448 fills a 4:3 screen.
+
+Seen with them: every club in Select team, the strips, the formation, the match from its title to half time, League's
+calendar, table and cup tree, a career's pages, Edit (Register player, Edit team, the emblem editor, which offers the
+crests as layers), training's rankings, and all the stadiums.
+
+Against the references made before, penalties and the road of League and Cup are the same picture by picture, and
+training, Edit and the Master League differ where a club is. The match, the pause menu and OPTIONS play another match.
+Their stadium has a shorter name now (0x14, Råsunda), so the formation screen is ready a frame sooner, and from there the
+game draws other random numbers. With the disc's own name given in the same way the pictures are the old ones.
 
 ## Where the FPU is not IEEE
 
