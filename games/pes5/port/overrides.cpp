@@ -13,6 +13,7 @@
 
 #include "clubs.h"
 #include "competitions.h"
+#include "widescreen.h"
 
 #include "ps2host/disc.h"
 #include "ps2host/bindings.h"
@@ -211,6 +212,11 @@ void RegisterGameOverrides() {
     ps2host::Override(0x0011FA10u, clubs::Main, "PES 5: the clubs' real names and letters, before the game starts");
     ps2host::Override(0x00223420u, clubs::StadiumName, "PES 5: the stadiums under their real names");
     ps2host::Override(0x001D9170u, clubs::Emblem, "PES 5: the clubs' own crests, from emblems.bin");
+    ps2host::Override(0x00129AC0u, widescreen::View, "PES 5: a wider picture shows more of the pitch");
+    ps2host::Override(0x00134430u, widescreen::Film, "PES 5: the opening film fills a wider picture");
+    ps2host::Override(0x00152E90u, widescreen::Panel, "PES 5: a player in a panel is cut at its sides in a wider picture");
+    ps2host::Override(0x001EBBF0u, widescreen::Layer, "PES 5: words, panels and the radar in shape in a wider picture");
+    ps2host::Override(widescreen::kElement, widescreen::Element, "PES 5: one of those, for the length of the above");
     // F_0013DCD0 polls F_0014A320 until the vblank handler increments its
     // counter.  It is a frame wait, not game work, so let the scheduler sleep
     // until the next interrupt instead of busy-spinning a CPU core.

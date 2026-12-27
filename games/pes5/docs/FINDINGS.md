@@ -987,6 +987,53 @@ training, Edit and the Master League differ where a club is. The match, the paus
 Their stadium has a shorter name now (0x14, Råsunda), so the formation screen is ready a frame sooner, and from there the
 game draws other random numbers. With the disc's own name given in the same way the pictures are the old ones.
 
+## A wider picture
+
+A 16:9 screen showed the 4:3 picture stretched. Since 2026-12-27 it shows more of the pitch at the sides, and what
+is flat keeps its shape (widescreen.h). The setting is Aspect ratio, in the F9 menu; any shape from 5:4 to 21:9 works.
+With 4:3 nothing changes.
+
+- 0x00129AC0 makes the view's matrices from the camera's. The scale of the world's axes is at 0x003BE790 and the
+  projection that tells what is off the screen at 0x003BE9E0: a wider picture changes both, the two things that
+  El_Patas's patch for PCSX2 changes too.
+- What is flat is drawn by 0x001EBBF0 in layers, lists of elements from 0x004EC0F4, 36 bytes each: 0 has the menus, 1 the
+  loading screens, 3 the match. An element has its distance at +0, its object at +4, the function that draws it at +8,
+  the next one at +0x10, its layer at +0x14 and the most it can take of the packet at +0x18. The functions are
+  0x001D8240 for a menu's layout, 0x001DE300 for a text, 0x001EC550 for a group of sprites, 0x001F1D70 for a list and
+  0x001E5070 for a change of the GS's state. They write GIF packets of register writes, and 0x001F4EF0 sends those of
+  many elements at a time.
+- In the match's layer the time, the score, the names and the radar are at 4175 to 4251. They go to the sides of a wider
+  picture, and everything else is brought in towards the middle: the buttons under a replay (4248), so that they stay
+  below its bar, and the bar with who takes a penalty (12175). A panel or a text that is on a side goes there with all
+  it has, for the arrows of a substitution are nearly in the middle. The groups of sprites hold things from anywhere, so
+  each goes by itself: the players of the radar, and the power of a shot, that on the right starts at 324.5 and grows.
+- The z of the vertices is not enough to tell them. 0x001EBA00 works it out from the distance and from the camera's near
+  and far (0x003BE7BC, 0x003BE7C0; 0x001E4B60), only when an element changes, and the replay's camera has others: a clock
+  that stops right after a replay has its seconds at another z.
+- The marks over the players that somebody commands are in the group of the radar's dots, but stand where the view has
+  the player. They are 16 sprites, eight triangles and eight digits, with their pointers at 0x00CAA924.
+- A picture as large as the screen goes on filling it, cut at the top and at the bottom, if it is behind something. If
+  nothing is over it (the title, at distance 0) it is shown whole, with black at its sides.
+- A player shown in a panel, as in Edit, is drawn in three dimensions and cut at the panel's sides by an element of its
+  own, drawn by 0x00152E90, with the scissor at +0x58.
+- The opening film is 640x352 in a screen of 640x512, about 1.94:1: a wide picture with black above and below. 0x00134430
+  makes the packet that shows it, once for each picture buffer when the film starts, so a shape chosen during the film
+  waits for the next one.
+
+Seen with it in 16:9: the eight roads (the menus, a match to extra time, penalties, the replay, the pause menu, League
+and Cup, a career, training, Edit, OPTIONS), two players, the tactics called while playing, the title, the opening film
+and the credits. Training also in 21:9 and in 5:4, and with the shape changed while it was played. In a window, at 16:9,
+the game keeps its 59.9 frames a second.
+
+A list of all that the match's layer ever draws, taken along six roads, showed what the pictures had missed: the arrows
+of a substitution and the start of a shot's power, on the right, stood apart from their panels.
+
+With 4:3 the eight roads give the references' pictures, all 3,442 of them. With another shape the game draws other random
+numbers, so the same buttons play another match.
+
+Not of the wider picture, and still there: when the opening film plays at its own speed some of its frames have blocks of
+16x16 that belong to another one, at the top or at the bottom.
+
 ## Where the FPU is not IEEE
 
 The engine took x / 0 for 0. The EE's FPU gives the largest magnitude, 0x7F7FFFFF,
