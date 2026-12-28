@@ -97,23 +97,24 @@ def indexed(pixels: list) -> bytes:
     """The pixels at 8 bits each, then their palette in the GS's order (blocks 8-15 and 16-23 of each 32 swapped)."""
     counts = collections.Counter(pixels)
     counts.pop((0, 0, 0, 0), None)
-    boxes = [list(counts)]
+
+    def measured(box: list) -> tuple:
+        wide, axis = max((max(c[k] for c in box) - min(c[k] for c in box), k) for k in range(4))
+        return wide * sum(counts[c] for c in box) ** 0.5, axis, box
+    boxes = [measured(list(counts))]
     while len(boxes) < 255:                         # median cut: the widest box, by how many pixels it is of, in two
-        def spread(box: list) -> tuple:
-            return max((max(c[k] for c in box) - min(c[k] for c in box), k) for k in range(4))
-        at = max(range(len(boxes)), key=lambda i: spread(boxes[i])[0] * sum(counts[c] for c in boxes[i]) ** 0.5)
-        if not spread(boxes[at])[0]:
+        at = max(range(len(boxes)), key=lambda i: boxes[i][0])
+        if not boxes[at][0]:
             break
-        box = boxes.pop(at)
-        axis = spread(box)[1]
+        _, axis, box = boxes.pop(at)
         box.sort(key=lambda c: c[axis])
         half, total, cut = sum(counts[c] for c in box) / 2, 0, 0
         while cut < len(box) - 1 and (not cut or total < half):
             total += counts[box[cut]]
             cut += 1
-        boxes += [box[:cut], box[cut:]]
+        boxes += [measured(box[:cut]), measured(box[cut:])]
     palette, index = [(0, 0, 0, 0)], {(0, 0, 0, 0): 0}
-    for box in boxes:
+    for _, _, box in boxes:
         weight = sum(counts[c] for c in box)
         index.update((c, len(palette)) for c in box)
         palette.append(tuple(round(sum(c[k] * counts[c] for c in box) / weight) for k in range(4)))

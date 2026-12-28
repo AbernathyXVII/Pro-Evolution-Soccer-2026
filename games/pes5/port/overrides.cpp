@@ -13,6 +13,7 @@
 
 #include "clubs.h"
 #include "competitions.h"
+#include "logos.h"
 #include "widescreen.h"
 
 #include "ps2host/disc.h"
@@ -220,6 +221,8 @@ void RegisterGameOverrides() {
     ps2host::Override(0x0011FA10u, clubs::Main, "PES 5: the clubs' real names and letters, before the game starts");
     ps2host::Override(0x00223420u, clubs::StadiumName, "PES 5: the stadiums under their real names");
     ps2host::Override(0x001D9170u, clubs::Emblem, "PES 5: the clubs' own crests, from emblems.bin");
+    ps2host::Override(0x001450F0u, logos::Picture, "PES 5: the competitions' own logos, from logos.bin");
+    ps2host::Override(0x00140CC0u, logos::Cup, "PES 5: the museum's cups with their own names, from logos.bin");
     ps2host::Override(0x00129AC0u, widescreen::View, "PES 5: a wider picture shows more of the pitch");
     ps2host::Override(0x00134430u, widescreen::Film, "PES 5: the opening film fills a wider picture");
     ps2host::Override(0x00152E90u, widescreen::Panel, "PES 5: a player in a panel is cut at its sides in a wider picture");

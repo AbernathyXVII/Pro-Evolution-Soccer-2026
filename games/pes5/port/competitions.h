@@ -152,8 +152,10 @@ inline std::string Real(u32 number, std::string text, u32 asker) {
         // memorycard.ovl lists the saved careers: others than this one, and it has not read their clubs.
         const Leagues now = asker >= 0x005D1000u && asker < 0x00611480u ? Leagues{} : LeaguesNow();
         if (league < 4) {
-            // A match's title (F_002C7BD0, F_002C7C80) is the league alone, in the second division too.
-            const bool second = league == now.ours && now.division == 1 && asker >= 0x002C7BD0u && asker < 0x002C7D80u;
+            // A match's title (F_002C7BD0, F_002C7C80) and a season's, before it (league_common.ovl's F_0092D7F0), are the
+            // league alone, in the second division too.
+            const bool title = (asker >= 0x002C7BD0u && asker < 0x002C7D80u) || (asker >= 0x0092D7F0u && asker < 0x0092D9D0u);
+            const bool second = title && league == now.ours && now.division == 1;
             return now.country[league] < 0 ? text : kReal[now.country[league]][second];
         }
         if (now.division < 0 || now.country[now.ours] < 0) return text;

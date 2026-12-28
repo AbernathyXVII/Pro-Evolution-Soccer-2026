@@ -989,12 +989,13 @@ of the game's own memory does, nor of a save.
   +0x5FC. The league with most clubs of a country takes its name, and no two take the same. A new career's are LaLiga,
   Bundesliga (nine German clubs and seven Dutch), Ligue 1 (five French, eleven of other countries) and Premier League.
 - sprintf (0x001C7508) joins a league's name and its division, with "%s %s" or with the league's text as the format.
-  The real name is one, so those two calls are looked at as well.
+  The real name is one, so those two calls are looked at as well. A match's title and, before it, a season's
+  (0x0092D7F0, in league_common.ovl) have the league alone: in the second division they take that one's name.
 - None of the six countries has a cup for its second division alone: the game's is Coppa Italia (Serie B).
 
 League A and Division 1 are still in the list of saved careers, which does not know their clubs, in Edit, among the
-museum's trophies and in the explanations, which are about any career. The logos are pictures, and so is the WEFA
-behind the Champions League's menu.
+museum's trophies and in the explanations, which are about any career. A name can also be in a picture: those are in
+the next section but one.
 
 Seen with them: a career from its first screens, in both divisions, with their cups, the two European ones and the
 season after; League and Cup with their tables, trees, match titles and saves; Edit's list, and its editor on the
@@ -1040,6 +1041,47 @@ Against the references made before, penalties and the road of League and Cup are
 training, Edit and the Master League differ where a club is. The match, the pause menu and OPTIONS play another match.
 Their stadium has a shorter name now (0x14, Råsunda), so the formation screen is ready a frame sooner, and from there the
 game draws other random numbers. With the disc's own name given in the same way the pictures are the old ones.
+
+## The competitions' logos
+
+The disc has 30. Three are real (Lega Calcio's, the Eredivisie's, the Spanish league's), three are of competitions
+that do not exist (the International League, its cup, the Konami Cup), and Konami made up the other 24. Since
+2026-12-28 those are the real ones (logos.h). Where a made-up name is drawn in a picture it is the real one too: the
+award banners, the WEFA behind the Champions League's menu, on its trophy and on its cup in the museum, the MASTER
+SHIELD on the Europa League's.
+
+- 0x001450F0 puts a picture just loaded among those the game finds by number, and all of them go through it. A picture
+  begins with 0x29857294 and its size, and has its number at +0x0C, then, u16, where its pixels are (+0x10), where its
+  palette is (+0x12), its width (+0x14) and its height (+0x16), and the format of its pixels at +0x19: 0x13 for 8
+  bits, 0x14 for 4. The pixels wait there to be uploaded, so ours are written over them.
+- E_, F_, G_ and S_TEXT.AFS have the same numbers: 206 to 235 are the competitions' openings, 128x128; 132 to 138 the
+  leagues' menus; 140, 142, 145 and 146 walls that have a logo in them, 512x512; 258 the museum, 64x64. They have 8
+  bits a pixel, in the order of an upload as 32-bit ones, half as wide and as high.
+- 0_TEXT.AFS has the award ceremonies at 94 to 112 and the trophies that wait beside the pitch at 222 to 231. These
+  are in rows. The trophy is always 0x8CA0 and the banner 0x8CAA, 256x16 at 4 bits, so the disc's one is told by a
+  checksum.
+- The leagues A to D, Division 1, Division 2 and their two cups have the logos of the country that competitions.h
+  finds.
+- The museum's cups are models, 19 in 0_TEXT.AFS 724, with ten pictures at 725 (0x73F0 to 0x73F9, in rows). The
+  Champions League's has WEFA CHAMPIONSHIP in relief. In its place there is a model with the right letters, no longer
+  than the disc's, written over it when 0x00140CC0 is asked how much room it needs beside it. A model has the number
+  of its parts at +0x20, the first one's offset at +0x24 and its size at +0x2C. A part is a head of 0xB0 bytes and a
+  VIF packet that fills VU1's buffer, up to address 480: for each object the vertices (position and normal, s16, and
+  the texture's u and v), then the strips' indices, where 0x8000 is for one that draws no triangle. The normals look
+  inwards, and which way a triangle turns goes with its last index's place, even or odd.
+
+The logos belong to the competitions, so they are not in the repository. The game reads them from logos.bin, beside
+the save folder, and one that is not in it stays the disc's. tools/logos.py makes the file from a folder of PNGs. The
+emblems of Division 1 and 2 in the museum and those of the online divisions are always the disc's, because no career
+there says which country it is.
+
+Seen with them: the openings and the menus of the seven leagues and of the six cups, Select team, the museum, a career
+in both divisions with its walls, its cups and its ceremonies, the Champions League's final and the Europa League's,
+the finals of the EURO, the Africa Cup of Nations, the Copa América and the Asian Cup, played and won, and a few in
+16:9.
+
+Against the references made before, the roads' 3,442 pictures are the same without logos.bin. With it 102 are not, and
+only where a logo is.
 
 ## A wider picture
 
