@@ -1480,9 +1480,11 @@ bool VulkanDisplay::PresentImage(std::uint64_t image, int layout, std::uint32_t 
 bool VulkanDisplay::EnsurePaced(std::uint32_t width, std::uint32_t height) {
     if (width == paced_width_ && height == paced_height_ && paced_[0].image) return true;
     {
+        // The waiting ones shown first, not thrown away: the present thread
+        // may have taken the swapchain's image for one already, and with none
+        // left to put in it that image was never presented, nor any after it.
         std::unique_lock<std::mutex> hold(paced_lock_);
-        ready_.clear();
-        paced_wake_.wait(hold, [&] { return taken_ < 0; });   // none being shown
+        paced_wake_.wait(hold, [&] { return stop_ || (ready_.empty() && taken_ < 0); });
     }
     {
         std::lock_guard<std::mutex> hold(g_queue_lock);
@@ -1696,11 +1698,8 @@ void VulkanDisplay::PresentLoop() {
                 return;
             }
             // The oldest waiting now (a newer one may have taken its turn
-            // meanwhile): into the image already taken.
-            if (ready_.empty()) {
-                if (began) vkEndCommandBuffer(cmd_);
-                continue;
-            }
+            // meanwhile; one always waits, EnsurePaced sees to it): into the
+            // image already taken.
             slot = ready_.front();
             ready_.pop_front();
             taken_ = slot;

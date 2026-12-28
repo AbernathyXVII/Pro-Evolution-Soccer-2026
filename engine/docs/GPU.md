@@ -28,7 +28,8 @@ Each frame the software GS's picture is copied to a staging buffer and an image
 and blitted, 4:3 and letterboxed, to the swapchain image. MAILBOX present mode
 where available, so presenting never blocks the emulation thread. Built into the
 host with `-DPS2HOST_VULKAN=ON`; `--window` then uses it, and the keyboard is
-read through SDL. `ps2gpu_smoke` checks a device, a swapchain and 120 frames.
+read through SDL. `ps2gpu_smoke` checks a device, a swapchain, 120 frames and the
+pictures shown at their time (`PresentImageAt`) as their size changes.
 
 ## Stage two: the GS on the GPU
 

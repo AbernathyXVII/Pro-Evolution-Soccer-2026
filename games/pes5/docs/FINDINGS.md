@@ -892,9 +892,8 @@ drawing the software renderer's, as before.
 The software renderer could not keep up with the close-ups before the kick-off, up to 140 ms a frame, and
 the sound ran dry 5 to 19 times there. Now the window shows 50 pictures a second from the first logo into
 the match, at 4x the resolution too. They come 21 ms apart at most (35 once, the first time a driver sees
-the game) and the sound never runs dry. The match loads sooner too, 7.2 seconds of black instead of 10.4:
-the enter overlay has a list of 16 loads (0x008BC9D0), moves it on once per step of the game and draws the
-scene behind the black screen. It also waits there for the music to stop (0x002C68B0).
+the game) and the sound never runs dry. The match loads sooner too, 7.2 seconds of black instead of 10.4
+(see "Black screens go by faster" for the rest).
 
 The eight roads drawn by the GPU, 3,433 pictures, were compared with the software renderer's. Two things
 differ in more than 0.1% of the pixels. One is loads and fades, where the old references draw only the last
@@ -931,6 +930,43 @@ those losses. A simulated screen gave the same log as the real one, and the test
 To look into one frame: `PS2HOST_CAPTURE_FRAME=N` in a `--gpu` run, then `--gs-replay` on its replay.bin,
 with `PS2HOST_REPLAY_GPU=1` for the GPU, stopped at a primitive with `PS2HOST_REPLAY_STOP_PRIM`. Each takes
 under a second.
+
+## Black screens go by faster
+
+The game keeps how much of the picture is shown at 0x004C07D4: 0 none, all black, 4 part way, 2 all of it, 1 and
+3 while one picture fades into another (0x0013B140 sets it). While it is 0 the game only waits. A load moves on
+once a frame, as the enter overlay's list of 16 does (0x008BC9D0), and with the disc read at once nothing else
+takes time. A fade of the music is counted in frames too. That was the longest wait before a match: with the
+entrance skipped, the game asks for a fade of 380 frames (0x002C6380), then, as the scenes end, for one of 10
+(0x002C6320). The channel is fading by then, so 0x0026EF30 ignores the second, and 0x002C68B0 waits in the dark
+for the first.
+
+So while the picture is black eight frames take the time of one (`HurryBlackPicture`, overrides.cpp, on the
+engine's `SetFastForward`). Seconds of black in the window, at 50 Hz:
+
+| | before | now |
+|---|---|---|
+| opening film to title | 3.1 | 0.3 |
+| title to main menu | 1.0 | 0.2 |
+| "Match start" to the entrance | 2.2 | 0.3 |
+| entrance skipped, to the kick-off | 6.3 | 0.9 |
+| entrance watched, to the kick-off | 1.1 | 0.2 |
+| into Penalties | 9.3 | 2.1 |
+| into Training | 7.6 | 1.2 |
+
+Nothing that can be seen goes faster: of the 136 pictures the eight roads take in that state 135 are black, and
+the other is the frame it begins in. The fades around the black last as long as before, the same sounds and
+phrases start and stop in the same order, and the sound never ran dry. In virtual time, which the scripted roads
+use, the pictures are the same as before.
+
+Two things in the engine could not take pictures that fast. One waiting for its time was thrown away when the
+picture's size changed, as it does at the title (640 wide, 512 around it). If the window's next image had been
+taken for it already, that image was never presented and nothing was shown after it: the window stopped at every
+title screen. The waiting ones are shown first now (`EnsurePaced`; `ps2gpu_smoke` tries it). And with vertical
+sync each picture waits for the screen, so 400 a second held the game back, and the black after a skipped
+entrance took 12.7 seconds. While the blanks come faster than the screen's, the window gets no more pictures than
+in play, 50 a second (`PresentWaiting`). The pace returns to normal only once the pictures still queued are
+through (`SetFastForward`): before, some forty of them could be shown one a refresh, half a second of stillness.
 
 ## The competitions' names
 

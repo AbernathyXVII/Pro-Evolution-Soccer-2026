@@ -45,6 +45,7 @@
 #include <algorithm>
 #include <atomic>
 #include <bitset>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -2434,6 +2435,15 @@ void PresentWaiting() {
     if (!g_present_waits) return;
     g_present_waits = false;
     if (ps2gpu::Display* display = WindowDisplay()) {
+        // Blanks faster than the screen's (SetFastForward): pictures no more
+        // often than in play - with vertical sync each waits for the screen,
+        // and the game waits behind them.
+        static std::chrono::steady_clock::time_point last;
+        const auto now = std::chrono::steady_clock::now();
+        if (!VirtualClock() && double(BlankPeriodNs()) * std::max(display->RefreshRate(), 60.0f) < 0.9e9 &&
+            now - last < std::chrono::nanoseconds(FieldNs()))
+            return;
+        last = now;
         const bool pace = !VirtualClock() && SettingOn("frame_pacing", FramePacingDefault());    // (PC SETTINGS)
         // (Its blank, for the GPU's done time: the locked blanks' lead, NoteGpuDone.)
         if (!pace && !VirtualClock()) display->SetPresentTag(FrameEndedNs(g_present_frame));

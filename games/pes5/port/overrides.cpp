@@ -119,8 +119,16 @@ int StartupPrompts() { return ps2host::SettingOn("pes5.auto_startup_prompts", tr
 
 void SetStartupPrompts(int index) { ps2host::SetSettingOn("pes5.auto_startup_prompts", index == 0); }
 
+// While the whole picture is black the game only waits: for loads it moves on once a frame, for music it fades a step
+// a frame.  Eight frames then take the time of one (as it is played; a scripted run's virtual time stays as it was).
+void HurryBlackPicture() {
+    constexpr u32 kPicture = 0x004C07D4u;       // 0 black, 4 on its way, 2 shown, 1 and 3 one fading into another
+    ps2host::SetFastForward(ps2host::GuestMemory().Read(kPicture, 4) == 0 ? 8 : 1);
+}
+
 std::uint16_t StartupPad() {
     ps2host::SeatSecondController();            // here because it is asked once a frame
+    HurryBlackPicture();
     if (!ps2host::SettingOn("pes5.auto_startup_prompts", true)) return 0;
     const std::uint64_t frame = ps2host::FrameNumber();
     enum class Stage { WaitForLanguage, SelectLanguage, Done };

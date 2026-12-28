@@ -1590,12 +1590,13 @@ void SetFastUntil(u64 frame, unsigned factor) {
 
 void SetFastForward(unsigned factor) {
     factor = factor ? factor : 1;
-    const unsigned before = g_fast_forward.exchange(factor);
     // Back to real time from fast-forwarding (a loading screen): VIF1's
     // worker and the GS thread fell behind the EE (a race's start: 0.3 s,
     // drained over its first 30 frames - a stutter at the green light);
-    // they catch up here, on the loading screen's last picture.
-    if (before > 1 && factor == 1 && !VirtualClock()) GsDrain();
+    // they catch up here, on the loading screen's last picture - and before
+    // the blanks slow down, so its pictures still are no more than in play.
+    if (FastForward() > 1 && factor == 1 && !VirtualClock()) GsDrain();
+    g_fast_forward = factor;
 }
 void SetBlankRate(double hz) {
     g_blank_period_ns.store(hz > 1.0 ? s64(1e9 / hz + 0.5) : 0, std::memory_order_relaxed);
