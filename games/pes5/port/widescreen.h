@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include "frame_rate.h"
 #include "ps2host/hud.h"
 #include "ps2rt/lifted.h"
 
@@ -47,11 +48,12 @@ inline void View(lifted::Context& c) {
 // The 4:3 picture in the GS's sixteenths of a pixel, across as well as down: 512 of them about 2048.
 constexpr int kCentre = 2048 * 16, kHalf = 256 * 16;
 
-/* The opening film is a wide picture, 640x352 of the screen's 640x512 with black above and below: as large as it goes.
-   The packet, that ends at $v0, ends with thirteen register writes. */
+/* The opening film is a wide picture with black above and below, 288 of the screen's 448 lines (at 50 Hz 352 of 512): as
+   large as it goes. The packet, that ends at $v0, ends with thirteen register writes. */
 inline void Film(lifted::Context& c) {
     F_00134430(c);
-    const float wider = ps2host::hud::Wider(), high = std::clamp(wider, 1.0f, 512.0f / 352.0f);
+    const float most = frame_rate::AsOnThePs2() ? 512.0f / 352.0f : 448.0f / 288.0f;
+    const float wider = ps2host::hud::Wider(), high = std::clamp(wider, 1.0f, most);
     const float wide = std::min(1.0f, high / wider);
     const u32 end = u32(c.r[2]) & 0x1FFFFFFF;
     for (u32 at = end - 13 * 16; at != end; at += 16) {

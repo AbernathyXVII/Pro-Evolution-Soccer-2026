@@ -23,25 +23,6 @@ struct Segment {
     u32 first, end; // its codes
 };
 
-/* A VIF code's data, in words after it. */
-u32 DataWords(u32 code) {
-    const u32 cmd = (code >> 24) & 0x7F;
-    const u32 num = (code >> 16) & 0xFF;
-    const u32 imm = code & 0xFFFF;
-    if ((cmd & 0x60) == 0x60) {         // UNPACK: vn, vl - num vectors
-        const u32 vl = cmd & 3, vn = (cmd >> 2) & 3;
-        const u32 bits = (32u >> vl) * (vn + 1) * (num ? num : 256);
-        return (bits + 31) / 32;
-    }
-    switch (cmd) {
-    case 0x20: return 1;                // STMASK
-    case 0x30: case 0x31: return 4;     // STROW, STCOL
-    case 0x4A: return 2 * (num ? num : 256);                        // MPG
-    case 0x50: case 0x51: return 4 * (imm ? imm : 65536);           // DIRECT, DIRECTHL
-    default: return 0;
-    }
-}
-
 bool Unpack(u32 code) { return ((code >> 24) & 0x60) == 0x60; }
 
 void Parse(const std::vector<u32>& w, std::vector<Code>& codes) {
@@ -49,7 +30,7 @@ void Parse(const std::vector<u32>& w, std::vector<Code>& codes) {
     size_t i = 0;
     while (i < w.size()) {
         const u32 code = w[i];
-        const u32 words = DataWords(code);
+        const u32 words = VifDataWords(code);
         if (i + 1 + words > w.size()) break;
         const u32 cmd = (code >> 24) & 0x7F;
         codes.push_back({u32(i), code, words, Unpack(code) && (cmd & 0x0F) == 0x0C});

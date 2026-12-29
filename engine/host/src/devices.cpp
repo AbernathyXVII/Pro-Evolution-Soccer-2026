@@ -274,6 +274,13 @@ std::shared_ptr<ChainCopy> NewChainCopy() {
 u64 g_chain_words = 0;
 std::function<void(Vif1Chain&)> g_vif1_filter;     // SetVif1ChainFilter
 
+/* What the filter kept goes before anything else to the GS, or back from it. */
+void BeforeOthers() {
+    if (!g_vif1_filter) return;
+    Vif1Chain none;
+    g_vif1_filter(none);
+}
+
 // Walks a started transfer and leaves the registers as it would; returns a
 // note (when `describe`: a transfer is noted only the first time).
 std::string Walk(const Channel& ch, u32 chcr, bool describe) {
@@ -289,7 +296,10 @@ std::string Walk(const Channel& ch, u32 chcr, bool describe) {
     DmaBlockSink sink = [](const u32*, u32, u32) {};
     if (ch.base == 0x10008000u) sink = to_vif(Vif0());
     if (ch.base == 0x10009000u) sink = to_vif(Vif1());
-    if (ch.base == 0x1000A000u) sink = Path3;
+    if (ch.base == 0x1000A000u) {
+        sink = Path3;
+        BeforeOthers();
+    }
     // With VIF1's worker, VIF1's and the GIF's words are copied as the chain
     // is walked and handed to it in a command (the transfer ends here, as on
     // the console its data is taken).
@@ -397,6 +407,7 @@ std::string Walk(const Channel& ch, u32 chcr, bool describe) {
 std::string Vif1ToMemory(const Channel& ch, bool describe) {
     Memory& m = GuestMemory();
     const u32 madr = u32(m.Read(ch.base + kMadr, 4)), qwc = u32(m.Read(ch.base + kQwc, 4)) & 0xFFFFu;
+    BeforeOthers();
     SyncGs();                                   // TRXDIR taken: the rectangle read out
     std::vector<u8> bytes(16 * std::size_t(qwc));
     const std::size_t got = gs::TheGs().TakeDownload(bytes.data(), bytes.size());
@@ -414,6 +425,27 @@ constexpr u32 kVif1Fifo = 0x10005000u;
 }  // namespace
 
 void SetVif1ChainFilter(std::function<void(Vif1Chain&)> filter) { g_vif1_filter = std::move(filter); }
+
+void SendChain(std::shared_ptr<const Vif1Chain> chain, bool gif) {
+    Vif1Run([chain = std::move(chain), gif] {
+        const u32* at = chain->words.data();
+        for (const auto& [count, from] : chain->runs) {
+            if (gif) Path3Kept(at, count, from, chain);
+            else Vif1().Words(at, count, from);
+            at += count;
+        }
+    });
+}
+
+Vif1Chain ReadGifChain(u32 tadr) {
+    Vif1Chain chain;
+    DmaChannelState state{0x105u, 0, 0, tadr, 0, 0};        // from memory, a source chain, started
+    SendDmaBlocks(state, [&](const u32* words, u32 count, u32 from) {
+        chain.words.insert(chain.words.end(), words, words + count);
+        chain.runs.emplace_back(count, from);
+    }, 1u << 16, false);
+    return chain;
+}
 
 namespace {
 std::string g_frames_dir;
@@ -878,6 +910,7 @@ void InstallDevices() {
     m.OnWrite(kVif1Fifo + 12, [](u32, u64) {
         const u32* fifo = Register(kVif1Fifo);
         const std::array<u32, 4> words{fifo[0], fifo[1], fifo[2], fifo[3]};
+        BeforeOthers();
         if (Shadowing()) {
             // Commands of a word, as the FIFO's quadwords are here: MSKPATH3's
             // effect followed, the others leaving GIF_STAT be; anything else,

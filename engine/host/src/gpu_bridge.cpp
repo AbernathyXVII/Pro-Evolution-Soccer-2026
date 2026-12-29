@@ -68,6 +68,7 @@
 #include "ps2host/profile.h"
 #include "ps2host/run.h"
 #include "ps2host/timeline.h"
+#include "ps2host/high_fps.h"
 #include "ps2host/settings.h"
 #include "ps2host/texture_pack.h"
 
@@ -376,6 +377,7 @@ u64 GpuBusyMicroseconds() { return ps2gpu::GpuBusyNanoseconds() / 1000; }
 bool g_present_at_blank_end = false;
 bool g_present_waits = false;
 u64 g_present_frame = 0;
+void PresentOf(u64 frame, u64 after_ns, bool pace);
 void PresentWaiting();
 
 namespace {
@@ -2400,6 +2402,12 @@ bool StartGpuRenderer(std::string* error, GpuMode mode, bool show) {
         // displayed target (no read-back) - at once, or once the stream has
         // moved past the displayed buffer (SetPresentAtBlankEnd); the EE goes
         // on meanwhile.
+        // A picture the port shows itself (ShowPicture): the next blank shows none.
+        static bool shown = false;
+        SetGsPictureHandler([](u64 frame, u64 after_ns) {
+            shown = true;
+            PresentOf(frame, after_ns, !VirtualClock());
+        });
         SetGsFrameHandler([](u64 frame) {
             PresentWaiting();               // the last frame's, nothing having moved it on
             GpuShadowFrame(frame, std::string());
@@ -2415,7 +2423,7 @@ bool StartGpuRenderer(std::string* error, GpuMode mode, bool show) {
                 RescaleRule(*g_bridge, rule[0], rule[1], rule[2]);
             }
             g_present_frame = frame;
-            g_present_waits = true;
+            g_present_waits = !std::exchange(shown, false) && !(PictureRate() == 30 && (frame & 1));
             if (!g_present_at_blank_end || VirtualClock()) PresentWaiting();
         });
     }
@@ -2431,9 +2439,8 @@ void GpuSetScale(u32 scale) {
     if (g_bridge && scale != g_bridge->renderer->Scale()) Rescale(*g_bridge, scale);
 }
 
-void PresentWaiting() {
-    if (!g_present_waits) return;
-    g_present_waits = false;
+/* The displayed picture to the window; paced: `after_ns` after `frame`'s own time. */
+void PresentOf(u64 frame, u64 after_ns, bool pace) {
     if (ps2gpu::Display* display = WindowDisplay()) {
         // Blanks faster than the screen's (SetFastForward): pictures no more
         // often than in play - with vertical sync each waits for the screen,
@@ -2444,11 +2451,19 @@ void PresentWaiting() {
             now - last < std::chrono::nanoseconds(FieldNs()))
             return;
         last = now;
-        const bool pace = !VirtualClock() && SettingOn("frame_pacing", FramePacingDefault());    // (PC SETTINGS)
         // (Its blank, for the GPU's done time: the locked blanks' lead, NoteGpuDone.)
-        if (!pace && !VirtualClock()) display->SetPresentTag(FrameEndedNs(g_present_frame));
-        PresentGpuPicture(*display, pace ? FrameDue(g_present_frame) : 0);
+        if (!pace && !VirtualClock()) display->SetPresentTag(FrameEndedNs(frame));
+        PresentGpuPicture(*display, pace ? FrameDue(frame, after_ns) : 0);
     }
+}
+
+void PresentWaiting() {
+    if (!g_present_waits) return;
+    g_present_waits = false;
+    // At 120 twice, as in play: one pace throughout.
+    const bool twice = PictureRate() == 120 && !VirtualClock();
+    PresentOf(g_present_frame, 0, twice || (!VirtualClock() && SettingOn("frame_pacing", FramePacingDefault())));   // (PC SETTINGS)
+    if (twice) PresentOf(g_present_frame, FieldNs() / 2, true);
 }
 
 void SetPresentAtBlankEnd(bool on) { g_present_at_blank_end = on; }

@@ -120,7 +120,7 @@ F1 shows or hides an FPS counter (the pictures shown a second; setting
 `fps_counter`, off by default). F9 (or L3 + R3 on a controller) opens the
 engine's PC settings panel over
 any game (`host/src/pc_menu.cpp`): resolution, aspect ratio, fullscreen,
-v-sync, frame pacing and the texture pack, applied at once and saved in
+v-sync, frame pacing, the volume and the texture pack, applied at once and saved in
 `pc_settings.ini`; the game gets no input while it is open. A port can also
 put its settings in the game's own menus (Burnout 3's PC SETTINGS).
 

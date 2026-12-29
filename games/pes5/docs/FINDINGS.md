@@ -182,12 +182,11 @@ unless `save_directory` in pc_settings.ini names another place. The card in slot
 
 ## Intro movie
 
-After the Konami, JFA and adidas screens the game looks up `PES5PAL.PSS`
-(73,957,380 bytes, 90 seconds). It reads the movie with the CD streaming calls
-(sceCdSt*, cdvdfsv's N-command 9). Until 2026-12-24 the host answered them with
-zeros, and the game waited forever in the loop at 0x00136AE0. Now `CdStream` in
-cdvd.cpp serves them: the drive fills the ring ahead of the reads, and a read
-gets a ring's worth at most.
+After the Konami, JFA and adidas screens the game looks up `PES5PAL.PSS` (73,957,380 bytes, 90 seconds), or
+`PES5NTSC.PSS` in the 60 Hz mode. It reads the movie with the CD streaming calls (sceCdSt*, cdvdfsv's N-command 9).
+Until 2026-12-24 the host answered them with zeros, and the game waited forever in the loop at 0x00136AE0. Now
+`CdStream` in cdvd.cpp serves them: the drive fills the ring ahead of the reads, and a read gets a ring's worth at
+most.
 
 The player has two threads. The main thread (1, priority 21, its loop at
 0x001352B0) reads 64 KB at a time with a blocking sceCdStRead, demuxes, and
@@ -308,6 +307,15 @@ their tables have the new frames, and cycles 553-562 ran with the old ones. Then
 ran twice: the same functions in the same order, the same memory at the end but for the times
 of the save files, and the same pictures but one, the first that a run with `--frames-draw`
 kept.
+
+Until 2026-12-29 every stop of the game left the sound behind the picture for tens of seconds. Skipping a screen of
+the intro was enough: the EE stands still for about 130 ms, the device plays silence, and the SPU2 then makes up at
+once the time it missed. The ring between the two gave that back by playing half a percent faster. What is more than
+30 ms over the target is now dropped, with a fade of 2 ms (engine, audio_ring.h; `SoundCatchesUpAfterAHitch`). After
+such a stop the log says "69 ms of sound skipped after a hitch", and the sound is back at its 51 to 64 ms.
+
+The settings panel has the volume of all that is heard, 0 to 100%, kept as `volume` in pc_settings.ini. The game's own
+OPTIONS > Sound Settings has three more, for the commentary, the effects and the music.
 
 ## To the kick-off
 
@@ -870,14 +878,20 @@ SetGsCrt (syscall 2) says which television the program draws for: mode 3 is PAL,
 on 50, so in the window it ran 20% too fast. The vertical blanks, the lines that timers and alarms
 count and the IOP's vblank waits now follow the mode (`SetPalVideo`, threads.cpp).
 
-The second prompt at the start, "Current Video Mode : PAL(50Hz)", works too. "Set Video Mode to
-NTSC(60Hz)" and "Test NTSC(60Hz)" call SetGsCrt again and the game steps by 60ths: with 5-minute matches
-400 frames move the clock by 120 seconds instead of 144, 18 times real time in both modes. The game
-asks before it reads the card, so it asks at every start.
+The game asks for 50 or 60 Hz before it reads the card, so it asked at every start: "Current Video Mode : PAL(50Hz)".
+"Set Video Mode to NTSC(60Hz)" calls SetGsCrt again and the game steps by 60ths: with 5-minute matches 400 frames move
+the clock by 120 seconds instead of 144, 18 times real time in both modes. Since 2026-12-29 the game starts at 60 and
+is not asked (frame_rate.h): 0x001CD700 sets the mode, and the prompt of bootset.ovl (0x008B3310) goes straight to the
+step that "Start Game" leads to.
 
-The scripted roads keep the old rate (`PS2HOST_NTSC_FIELDS=1`, kernel.cpp): their keys are placed by frame
-number. At 50 a load takes fewer frames and the matches go another way. All eight ran once at 50 to
-their last frame without a stop.
+The scripted roads keep the old rate, and the prompt (`PS2HOST_NTSC_FIELDS=1`, kernel.cpp): their keys are placed by
+frame number. At 50 a load takes fewer frames and the matches go another way. All eight ran once at 50 to their last
+frame without a stop.
+
+At 60 the same was seen again on 2026-12-29, with the roads' keys moved: a whole match, the pause menu with a replay
+saved, penalties, a career's first match, a league's, the five kinds of training, Edit and OPTIONS, in 4:3 and in part
+in 16:9. Nothing stopped. The picture has 448 lines there, not 512, and the opening film 288 of them, not 352; it
+lasts as long as at 50, in time with its sound.
 
 A double click now reads the disc as fast as the PC can (`SetFastLoadingDefault`), as every scripted run
 has. `fast_loading=off` in pc_settings.ini gives the drive's time back. In virtual time, pressing × all the
@@ -921,15 +935,56 @@ SDL reads the controllers now, PlayStation's too. The two-seat cases (two player
 and plugged in again, or gone for good) went again on it, with fake XInput pads. An Xbox One Elite 2 works,
 plugged in before or after the start; no PlayStation pad has been tried, nor two real ones.
 
-Fullscreen takes 100 or 50 Hz where the screen has them: 2560x1440 at 100 Hz on a real one. That screen has
-a variable refresh, so it follows the pictures while the game's clock tries to follow it (refresh_lock.h).
-The clock was meant to give up after ten seconds, but the count started again whenever the screen's timing
-was lost, every second or two, and the speed wavered by up to half a percent. The count now goes on across
-those losses. A simulated screen gave the same log as the real one, and the test comes from it.
+Fullscreen takes twice the game's rate where the screen has it, or the same: 120 or 60 Hz. With `vrr` on it stays at
+the desktop's own. While the game ran at 50 it took 100 Hz on a real 2560x1440 screen. That screen has a variable
+refresh, so it follows the pictures while the game's clock tries to follow it (refresh_lock.h). The clock was meant to
+give up after ten seconds, but the count started again whenever the screen's timing was lost, every second or two, and
+the speed wavered by up to half a percent. The count now goes on across those losses. A simulated screen gave the same
+log as the real one, and the test comes from it.
 
 To look into one frame: `PS2HOST_CAPTURE_FRAME=N` in a `--gpu` run, then `--gs-replay` on its replay.bin,
 with `PS2HOST_REPLAY_GPU=1` for the GPU, stopped at a primitive with `PS2HOST_REPLAY_STOP_PRIM`. Each takes
 under a second.
+
+## 30, 60 or 120 pictures a second
+
+At 60 Hz the game steps and draws at every blank, so it has 60 pictures a second of its own. "Frame rate" in the
+settings panel (Esc or F9) also gives 30, every other picture, and 120, one more between two steps. The game goes at
+the same speed in all three. A screen under 110 Hz shows 60 where 120 is set.
+
+The picture in between is made from the display lists (engine, halfway.h; the port's side is frame_rate.h). A step's
+lists, up to 90 and half a million words, are kept until its draw is over. What moves is in them as matrices, one
+UNPACK of four vectors for each bone, beside the address of the model's vertices. A piece of a list, from one BASE to
+the next, is matched with the last step's of the same codes and model. The players share their models, so it is looked
+for in the list that drew the same thing nearest in the world. Its matrices go half way between the two, and so do the
+few vertices that the game puts on the screen itself, such as the radar's. The lists then go out twice: set half way,
+and as they were. That takes the EE's thread about a millisecond a step.
+
+A picture is shown by the packet that the flip sends (0x0013DCD0). It copies the finished picture to the one buffer
+ever displayed and clears for the next, so the port sends it once more between the two. A step's own picture then
+shows at the blank after its flip, one sooner than at 60, and the one before it half a blank earlier. Where there is
+none to make, because the camera cut or nothing moved, the last picture is shown again and the pace stays.
+
+Two things were wrong on the way:
+
+- About one step in 300 was taken for a cut of the camera and had no picture in between: two pieces with the same
+  codes can hold numbers of another kind (UNPACKs to 0x1FD and 0x3FD). Such a piece has no match now, and the rest
+  goes on.
+- A face in a close-up had scratches. The pieces go to the two halves of VU1's buffer in turn, so one piece more in
+  the list, a head drawn in more detail, put all those after it in the other half. Their codes no longer matched, and
+  they stood still beside the ones that moved. The half is left out of the match, and a piece with no match goes along
+  with the nearest of its list (`StepsBlendHalfWay`).
+
+In the window, on the RTX 4070 Ti, each rate is exact: a picture every 33.37, 16.68 or 8.34 ms, within 0.05 ms, also
+right after changing it in the middle of a match. The window was on a desktop nobody sees. With vertical sync on,
+Windows holds such a window to 60 a second at times: the game then keeps its speed and shows 60. A real 120 Hz screen
+has not been tried.
+
+The eight roads ran whole at 120, in virtual time. The game's own pictures are the references', all 3,314 that can be
+compared. What was played in the 60 Hz mode, above, was played at 120 too. A check counted the pixels of an in-between
+picture that look like nothing near them in the two around it: 5 on average, over 19,567 pictures. The 56 pictures
+with more than 250 were looked at. They show only things that move fast, or a box of a menu half way through its
+change.
 
 ## Black screens go by faster
 
@@ -960,13 +1015,17 @@ phrases start and stop in the same order, and the sound never ran dry. In virtua
 use, the pictures are the same as before.
 
 Two things in the engine could not take pictures that fast. One waiting for its time was thrown away when the
-picture's size changed, as it does at the title (640 wide, 512 around it). If the window's next image had been
-taken for it already, that image was never presented and nothing was shown after it: the window stopped at every
-title screen. The waiting ones are shown first now (`EnsurePaced`; `ps2gpu_smoke` tries it). And with vertical
-sync each picture waits for the screen, so 400 a second held the game back, and the black after a skipped
-entrance took 12.7 seconds. While the blanks come faster than the screen's, the window gets no more pictures than
-in play, 50 a second (`PresentWaiting`). The pace returns to normal only once the pictures still queued are
-through (`SetFastForward`): before, some forty of them could be shown one a refresh, half a second of stillness.
+picture's size changed, as it does at the title (640 wide, 512 around it). If the window's next image had been taken
+for it already, that image was never presented and nothing was shown after it: the window stopped at every title
+screen. The waiting ones are shown first now (`EnsurePaced`; `ps2gpu_smoke` tries it). And with vertical sync each
+picture waits for the screen, so 400 a second held the game back, and the black after a skipped entrance took 12.7
+seconds. While the blanks come faster than the screen's, the window gets no more pictures than in play
+(`PresentWaiting`). The pace returns to normal only once the pictures still queued are through (`SetFastForward`):
+before, some forty of them could be shown one a refresh, half a second of stillness.
+
+The opening film is shown over a picture in that same state, so it was hurried too. Its sound kept its pace, but its
+pictures came unevenly, 55 a second and up to 41 ms apart. Since 2026-12-29 nothing is hurried while 0x001356B0 plays
+a film (`PlayFilm`, overrides.cpp). The black after a film that is skipped is as short as before.
 
 ## The competitions' names
 
@@ -1112,9 +1171,9 @@ With 4:3 nothing changes.
   nothing is over it (the title, at distance 0) it is shown whole, with black at its sides.
 - A player shown in a panel, as in Edit, is drawn in three dimensions and cut at the panel's sides by an element of its
   own, drawn by 0x00152E90, with the scissor at +0x58.
-- The opening film is 640x352 in a screen of 640x512, about 1.94:1: a wide picture with black above and below. 0x00134430
-  makes the packet that shows it, once for each picture buffer when the film starts, so a shape chosen during the film
-  waits for the next one.
+- The opening film is about 1.94:1, a wide picture with black above and below: 288 lines of the screen's 448, or at 50
+  Hz 352 of 512. 0x00134430 makes the packet that shows it, once for each picture buffer when the film starts, so a
+  shape chosen during the film waits for the next one.
 
 Seen with it in 16:9: the eight roads (the menus, a match to extra time, penalties, the replay, the pause menu, League
 and Cup, a career, training, Edit, OPTIONS), two players, the tactics called while playing, the title, the opening film

@@ -13,6 +13,7 @@
 
 #include "clubs.h"
 #include "competitions.h"
+#include "frame_rate.h"
 #include "logos.h"
 #include "widescreen.h"
 
@@ -30,6 +31,7 @@
 #include <cstdlib>
 #include <iterator>
 
+void F_001356B0(lifted::Context& c);
 void F_0026C620(lifted::Context& c);
 
 namespace {
@@ -92,14 +94,12 @@ void ControllerGone(lifted::Context& c) {
     F_0026C620(c);
 }
 
-/* PES 5 asks two console-era questions before its title code: PAL/NTSC and
- * text/commentary language.  They are not useful on a PC port: refresh is a
- * PC setting and the language belongs in the PC settings panel.  Answer the
- * language menu through its own pad path so its side effects stay the same.
- * The PAL screen advances before libpad begins its first read, so the
- * language screen is the first reliable input state; it is detected in guest
- * RAM rather than inferred from a frame number.  The subsequent refresh-rate
- * prompt is left to the player until its live input state is identified. */
+/* PES 5 asks two console-era questions before its title code: 50 or 60 Hz
+ * (answered in frame_rate.h) and text/commentary language, which belongs in
+ * the PC settings panel.  Answer the language menu through its own pad path so
+ * its side effects stay the same.  Its screen is the first reliable input
+ * state; it is detected in guest RAM rather than inferred from a frame
+ * number. */
 constexpr const char* kLanguages[] = {"english", "french", "german", "spanish"};
 constexpr u32 kLanguageControl = 0x01E099F8u;
 constexpr u32 kLanguageText = 0x01E09A60u;
@@ -120,11 +120,19 @@ int StartupPrompts() { return ps2host::SettingOn("pes5.auto_startup_prompts", tr
 
 void SetStartupPrompts(int index) { ps2host::SetSettingOn("pes5.auto_startup_prompts", index == 0); }
 
+// Plays a film to its end. It is shown over a picture that stays black.
+bool g_film = false;
+void PlayFilm(lifted::Context& c) {
+    g_film = true;
+    F_001356B0(c);
+    g_film = false;
+}
+
 // While the whole picture is black the game only waits: for loads it moves on once a frame, for music it fades a step
 // a frame.  Eight frames then take the time of one (as it is played; a scripted run's virtual time stays as it was).
 void HurryBlackPicture() {
     constexpr u32 kPicture = 0x004C07D4u;       // 0 black, 4 on its way, 2 shown, 1 and 3 one fading into another
-    ps2host::SetFastForward(ps2host::GuestMemory().Read(kPicture, 4) == 0 ? 8 : 1);
+    ps2host::SetFastForward(!g_film && ps2host::GuestMemory().Read(kPicture, 4) == 0 ? 8 : 1);
 }
 
 std::uint16_t StartupPad() {
@@ -170,9 +178,7 @@ std::uint16_t StartupPad() {
         const std::uint64_t confirm = kLanguageReadyFrames + 15 + std::uint64_t(language) * 12;
         if (elapsed >= confirm && elapsed <= confirm + 10)
             return ps2host::bindings::Bit(ps2host::bindings::kCross);
-        // The next prompt has no reliable state marker yet.  A timed write to
-        // its former input latch terminated the main thread in this build, so
-        // leave subsequent input to the player until that state is identified.
+        // From here on the pad is the player's.
         if (elapsed > confirm + 10) stage = Stage::Done;
     }
     return 0;
@@ -216,6 +222,11 @@ void RegisterGameOverrides() {
     ps2host::Override(0x00603D40u, SaveFrontendResetFlag,
                       "PES 5 save frontend: reset state flag");
     ps2host::Override(0x0026C620u, ControllerGone, "PES 5: the pause for a controller gone is player 1's");
+    ps2host::Override(0x001CD700u, frame_rate::SetVideoMode, "PES 5: 60 steps a second from the start");
+    ps2host::OverrideInOverlay("bootset", 0x008B3310u, frame_rate::VideoModeQuestion, "PES 5: 50 or 60 Hz, not asked");
+    ps2host::Override(0x001207E0u, frame_rate::Draw, "PES 5: at 120, a picture between two steps");
+    ps2host::Override(0x0013DCD0u, frame_rate::Flip, "PES 5: at 120, a step's picture shown at its flip");
+    ps2host::OfferPictureRates();
     ps2host::Override(0x001EFB10u, competitions::FindText, "PES 5: the competitions under their real names");
     ps2host::Override(0x001C7508u, competitions::Print, "PES 5: a Master League division's name without its league's");
     ps2host::Override(0x0011FA10u, clubs::Main, "PES 5: the clubs' real names and letters, before the game starts");
@@ -224,6 +235,7 @@ void RegisterGameOverrides() {
     ps2host::Override(0x001450F0u, logos::Picture, "PES 5: the competitions' own logos, from logos.bin");
     ps2host::Override(0x00140CC0u, logos::Cup, "PES 5: the museum's cups with their own names, from logos.bin");
     ps2host::Override(0x00129AC0u, widescreen::View, "PES 5: a wider picture shows more of the pitch");
+    ps2host::Override(0x001356B0u, PlayFilm, "PES 5: a film is not a black picture to hurry");
     ps2host::Override(0x00134430u, widescreen::Film, "PES 5: the opening film fills a wider picture");
     ps2host::Override(0x00152E90u, widescreen::Panel, "PES 5: a player in a panel is cut at its sides in a wider picture");
     ps2host::Override(0x001EBBF0u, widescreen::Layer, "PES 5: words, panels and the radar in shape in a wider picture");

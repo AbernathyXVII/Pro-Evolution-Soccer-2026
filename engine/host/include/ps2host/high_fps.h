@@ -133,4 +133,14 @@ float HighFpsPictureTime();
    high frame rate (HighFpsConfigure): the F9 panel's FRAME RATE row. */
 double HighFpsOwnRate();
 
+/* A game that steps and draws at every blank, whose port draws the picture
+   between two steps from their display lists (Pro Evolution Soccer 5): 30,
+   60 or 120 pictures a second by the same setting, none of the hooks above.
+   At 30 every other picture is shown; at 120 the port shows its own
+   (ShowPicture). Offered once, at start-up: the F9 panel has the row. */
+void OfferPictureRates();
+bool PictureRatesOffered();
+int PictureRateSet();           // the setting: 30, 60 or 120 (60 where not offered)
+int PictureRate();              // and as it goes: 60 for 120 while the screen has not that many
+
 }  // namespace ps2host

@@ -835,4 +835,23 @@ float HighFpsPictureTime() { return g_picture_time; }
 
 double HighFpsOwnRate() { return g_configured ? Own() : 0.0; }
 
+namespace {
+std::atomic<bool> g_rates_offered{false};
+}  // namespace
+
+void OfferPictureRates() { g_rates_offered = true; }
+bool PictureRatesOffered() { return g_rates_offered.load(std::memory_order_relaxed); }
+
+int PictureRateSet() {
+    const int rate = PictureRatesOffered() ? std::atoi(Setting("frame_rate", "60").c_str()) : 60;
+    return rate == 30 || rate == 120 ? rate : 60;
+}
+
+int PictureRate() {
+    const int rate = PictureRateSet();
+    if (rate != 120) return rate;
+    const float screen = WindowRefreshRate();       // (0: not known, or no window)
+    return screen > 0.0f && screen < 110.0f ? 60 : 120;
+}
+
 }  // namespace ps2host

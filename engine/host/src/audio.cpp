@@ -7,13 +7,12 @@
  * half-buffer's), by the emulated clock; the device takes them at its own,
  * steadily. Between the two is a ring: AudioFrames puts the samples in, an
  * audio thread takes them out as the device asks. The ring is kept near a
- * target fill (kTargetMs: enough to ride out a burst and a late frame) by
+ * target fill (target_frames: enough to ride out a burst and a late frame) by
  * playing it a little faster or slower than it came - at most half a percent,
- * a pitch no one hears - so neither a clock's drift nor a hitch builds into
- * lag: the old queue only ever grew after each hitch, until every buffer was
- * full and samples were dropped (crackling, and a picture 170 ms ahead of its
- * sound). An empty ring plays silence, faded out over a few samples rather
- * than cut off, and fills to the target again before it plays on.
+ * a pitch no one hears - so a clock's drift never builds into lag. An empty
+ * ring plays silence, faded out over a few samples rather than cut off, and
+ * fills to the target again before it plays on. What the SPU2 then makes up
+ * for a hitch is dropped, not played late (audio_ring.h).
  *
  * --audio-wav records the SPU2's output itself to a WAV file, instead of (or as
  * well as) playing it: how sound is checked without anyone listening
@@ -43,10 +42,13 @@
 #include <cstring>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
+#include "ps2host/audio_ring.h"
 #include "ps2host/music.h"
 #include "ps2host/run.h"
+#include "ps2host/settings.h"
 #include "ps2host/timeline.h"
 
 #pragma comment(lib, "winmm.lib")
@@ -56,47 +58,21 @@ namespace ps2host {
 
 namespace {
 
-constexpr int kRate = 48000;
-constexpr unsigned kRingFrames = 1u << 15;      // 683 ms: room for a long hitch's catch-up
-constexpr double kMaxStretch = 0.005;           // the rate control's reach: +-0.5%
-constexpr unsigned kFadeFrames = 96;            // 2 ms: into and out of silence
-
-// The ring between the SPU2 (one writer) and the audio thread (one reader):
-// interleaved stereo floats; positions count frames and only ever grow.
-struct Ring {
-    std::vector<float> data = std::vector<float>(kRingFrames * 2);
-    std::atomic<unsigned long long> written{0}, read{0};
-    unsigned long long Filled() const { return written.load(std::memory_order_acquire) - read.load(std::memory_order_acquire); }
-};
-
-struct Stats {
-    std::atomic<unsigned> batches{0}, ran_dry{0};
-    std::atomic<unsigned long long> dropped{0};
-    std::atomic<double> longest_ms{0};
-    std::atomic<int> fewest_ms{1 << 30}, most_ms{0};
-    std::atomic<double> stretch_min{1}, stretch_max{1};
-};
+constexpr int kRate = AudioRing::kRate;
 
 struct Device {
-    Ring ring;
-    Stats stats;
-    unsigned target_frames = kRate * 60 / 1000;
+    AudioRing ring;
     bool mute = false;
-    bool log = false;
+    // PS2HOST_AUDIO_LOG's, from the writer's side.
+    unsigned batches = 0;
+    unsigned long long dropped = 0;
+    double longest_ms = 0;
     std::atomic<bool> open{false}, stop{false};
-    std::atomic<bool> resync{false};    // AudioResync: the backlog dropped at the next Render
     std::atomic<int> opened{0};         // the audio thread's answer: 1 a device, -1 none
     std::thread thread;
     std::FILE* wav = nullptr;
     unsigned long long wav_frames = 0;
     std::chrono::steady_clock::time_point last_batch{};
-
-    // The reader's state (the audio thread's alone).
-    double phase = 0;                   // between the frame `read` and the next, 0-1
-    double smoothed_fill = 0;           // the ring's fill, averaged over ~100 ms
-    bool buffering = true;              // filling to the target before playing on
-    float last[2] = {0, 0};             // the last frame played: faded out from
-    unsigned fade = 0;                  // frames left of a fade in
 
     ~Device() { Close(); }
     void Close() {
@@ -119,104 +95,15 @@ struct Device {
         std::fwrite(h, 1, 44, wav);
         std::fseek(wav, 0, SEEK_END);
     }
-
-    // `frames` stereo frames for the device, taken from the ring at the
-    // controlled rate. Called by the audio thread only.
-    void Render(float* out, unsigned frames);
+    void Render(float* out, unsigned frames) {
+        ring.Render(out, frames);
+        if (mute) std::fill(out, out + 2 * frames, 0.0f);
+    }
 };
 
 Device& D() {
     static Device device;
     return device;
-}
-
-template <typename T>
-void AtomicMax(std::atomic<T>& a, T v) {
-    T now = a.load();
-    while (v > now && !a.compare_exchange_weak(now, v)) {
-    }
-}
-template <typename T>
-void AtomicMin(std::atomic<T>& a, T v) {
-    T now = a.load();
-    while (v < now && !a.compare_exchange_weak(now, v)) {
-    }
-}
-
-// Catmull-Rom through four frames, at t (0-1) between the middle two.
-inline float Cubic(float a, float b, float c, float d, float t) {
-    return b + 0.5f * t * (c - a + t * (2.0f * a - 5.0f * b + 4.0f * c - d + t * (3.0f * (b - c) + d - a)));
-}
-
-void Device::Render(float* out, unsigned frames) {
-    if (resync.exchange(false) && ring.Filled() > target_frames) {
-        ring.read.store(ring.written.load(std::memory_order_acquire) - target_frames, std::memory_order_release);
-        smoothed_fill = double(target_frames);
-        fade = kFadeFrames;
-    }
-    const unsigned long long available = ring.Filled();
-    // The fill the rate control steers by: the ring's, smoothed - it jumps by a
-    // whole batch each time the SPU2 delivers one.
-    smoothed_fill += (double(available) - smoothed_fill) * 0.05;
-    if (buffering) {
-        if (available < target_frames) {
-            std::fill(out, out + 2 * frames, 0.0f);
-            return;
-        }
-        buffering = false;
-        fade = kFadeFrames;
-        smoothed_fill = double(available);
-    }
-    // Faster when fuller than the target, slower when emptier: the step, in
-    // ring frames per device frame.
-    const double error = (smoothed_fill - double(target_frames)) / double(target_frames);
-    const double step = 1.0 + std::clamp(error * kMaxStretch * 2.0, -kMaxStretch, kMaxStretch);
-    if (log) {
-        AtomicMin(stats.stretch_min, step);
-        AtomicMax(stats.stretch_max, step);
-    }
-    const float* data = ring.data.data();
-    unsigned long long at = ring.read.load(std::memory_order_relaxed);
-    const unsigned long long end = ring.written.load(std::memory_order_acquire);
-    auto frame = [&](unsigned long long n, int ch) { return data[2 * (n % kRingFrames) + ch]; };
-    unsigned k = 0;
-    for (; k < frames; ++k) {
-        // Four frames around the position: at-1, at, at+1, at+2.
-        if (at + 2 >= end) break;
-        const float t = float(phase);
-        for (int ch = 0; ch < 2; ++ch) {
-            const float before = at ? frame(at - 1, ch) : frame(at, ch);
-            float v = Cubic(before, frame(at, ch), frame(at + 1, ch), frame(at + 2, ch), t);
-            if (fade) v *= float(kFadeFrames - fade) / float(kFadeFrames);
-            out[2 * k + ch] = v;
-        }
-        if (fade) --fade;
-        last[0] = out[2 * k];
-        last[1] = out[2 * k + 1];
-        phase += step;
-        const double whole = std::floor(phase);
-        at += (unsigned long long)whole;
-        phase -= whole;
-    }
-    ring.read.store(at, std::memory_order_release);
-    if (k < frames) {
-        // Ran dry: what was playing fades to silence, and the ring fills to
-        // the target before it plays again.
-        if (log) ++stats.ran_dry;
-        for (unsigned n = 0; k < frames; ++k, ++n) {
-            const float g = n < kFadeFrames ? float(kFadeFrames - n) / float(kFadeFrames) : 0.0f;
-            out[2 * k] = last[0] * g;
-            out[2 * k + 1] = last[1] * g;
-        }
-        last[0] = last[1] = 0;
-        buffering = true;
-    }
-    if (mute) std::fill(out, out + 2 * frames, 0.0f);
-    if (log) {
-        const int ms = int(available * 1000 / kRate);
-        AtomicMin(stats.fewest_ms, ms);
-        AtomicMax(stats.most_ms, ms);
-    }
 }
 
 // PS2HOST_AUDIO_LOG: every two seconds, from the writer's side.
@@ -225,12 +112,13 @@ void LogStats(Device& d) {
     const auto now = std::chrono::steady_clock::now();
     if (now - since < std::chrono::seconds(2)) return;
     since = now;
-    Stats& s = d.stats;
-    const int fewest = s.fewest_ms.exchange(1 << 30);
+    AudioRing& r = d.ring;
+    const int fewest = r.fewest_ms.exchange(1 << 30);
     std::fprintf(stderr, "[audio] %u batches, longest wait %.1f ms; ring %d-%d ms (target %u), ran dry %u times, "
                          "%llu frames dropped, rate %.4f-%.4f\n",
-                 s.batches.exchange(0), s.longest_ms.exchange(0), fewest == (1 << 30) ? 0 : fewest, s.most_ms.exchange(0), d.target_frames * 1000 / kRate, s.ran_dry.exchange(0), s.dropped.exchange(0),
-                 s.stretch_min.exchange(1), s.stretch_max.exchange(1));
+                 std::exchange(d.batches, 0u), std::exchange(d.longest_ms, 0.0), fewest == (1 << 30) ? 0 : fewest,
+                 r.most_ms.exchange(0), r.target_frames * 1000 / kRate, r.ran_dry.exchange(0),
+                 std::exchange(d.dropped, 0ull), r.stretch_min.exchange(1), r.stretch_max.exchange(1));
 }
 
 // ---------------------------------------------------------------- WASAPI
@@ -295,7 +183,7 @@ bool RunWasapi(Device& d) {
                 if (!ever)
                     std::fprintf(stderr, "[audio] playing (WASAPI, %.0f ms buffer, %u ms target); this program's "
                                          "volume in the system's mixer %.0f%%\n",
-                                 1000.0 * buffer_frames / kRate, d.target_frames * 1000 / kRate, 100.0 * level);
+                                 1000.0 * buffer_frames / kRate, d.ring.target_frames * 1000 / kRate, 100.0 * level);
             }
             ever = true;
             d.opened.store(1);
@@ -348,7 +236,7 @@ void RunWaveOut(Device& d) {
         d.opened.store(-1);
         return;
     }
-    std::fprintf(stderr, "[audio] playing (waveOut, %u ms target)\n", d.target_frames * 1000 / kRate);
+    std::fprintf(stderr, "[audio] playing (waveOut, %u ms target)\n", d.ring.target_frames * 1000 / kRate);
     d.opened.store(1);
     WAVEHDR headers[kBuffers] = {};
     std::vector<short> data[kBuffers];
@@ -387,9 +275,11 @@ void CloseAudio() { D().Close(); }
 bool OpenAudio() {
     Device& d = D();
     d.mute = std::getenv("PS2HOST_AUDIO_MUTE") != nullptr;
-    d.log = std::getenv("PS2HOST_AUDIO_LOG") != nullptr;
+    d.ring.log = std::getenv("PS2HOST_AUDIO_LOG") != nullptr;
+    SetAudioVolume(AudioVolume());
+    d.ring.level = d.ring.volume;
     if (const char* ms = std::getenv("PS2HOST_AUDIO_LATENCY_MS"))
-        d.target_frames = unsigned(kRate * std::clamp(std::atoi(ms), 20, 250) / 1000);
+        d.ring.target_frames = unsigned(kRate * std::clamp(std::atoi(ms), 20, 250) / 1000);
     const bool wave_only = std::getenv("PS2HOST_AUDIO_WAVEOUT") != nullptr;
     d.thread = std::thread([&d, wave_only] {
         timeline::NameThread("audio");
@@ -415,7 +305,15 @@ bool OpenWavDump(const std::string& path) {
     return true;
 }
 
-void AudioResync() { D().resync = true; }
+void AudioResync() { D().ring.resync = true; }
+
+int AudioVolume() { return std::clamp((std::atoi(Setting("volume", "100").c_str()) + 5) / 10 * 10, 0, 100); }
+
+void SetAudioVolume(int percent) {
+    if (percent != AudioVolume()) SetSetting("volume", std::to_string(percent));
+    // Squared: half way sounds about half as loud.
+    D().ring.volume = float(percent * percent) / 10000.0f;
+}
 
 bool AudioActive() {
     Device& d = D();
@@ -443,30 +341,19 @@ void AudioFrames(const short* frames, unsigned count) {
         d.wav_frames += count;
     }
     if (!d.open) return;
-    if (d.log) {
+    if (d.ring.log) {
         const auto now = std::chrono::steady_clock::now();
         if (d.last_batch.time_since_epoch().count())
-            AtomicMax(d.stats.longest_ms, std::chrono::duration<double, std::milli>(now - d.last_batch).count());
+            d.longest_ms = std::max(d.longest_ms, std::chrono::duration<double, std::milli>(now - d.last_batch).count());
         d.last_batch = now;
-        ++d.stats.batches;
+        ++d.batches;
         LogStats(d);
     }
-    Ring& r = d.ring;
-    const unsigned long long w = r.written.load(std::memory_order_relaxed);
-    const unsigned long long room = kRingFrames - 4 - (w - r.read.load(std::memory_order_acquire));
-    if (count > room) {
-        // A burst the ring cannot hold (the emulation far ahead of the device:
-        // virtual time, a catch-up): the newest are dropped.
-        if (d.log) d.stats.dropped += count - room;
-        count = unsigned(room);
-    }
-    float* data = r.data.data();
-    for (unsigned k = 0; k < count; ++k) {
-        const unsigned long long at = (w + k) % kRingFrames;
-        data[2 * at] = frames[2 * k] * (1.0f / 32768.0f);
-        data[2 * at + 1] = frames[2 * k + 1] * (1.0f / 32768.0f);
-    }
-    r.written.store(w + count, std::memory_order_release);
+    if (const unsigned late = d.ring.skipped.exchange(0))
+        std::fprintf(stderr, "[audio] %u ms of sound skipped after a hitch\n", late * 1000 / kRate);
+    // What the ring cannot hold (the emulation far ahead of the device: virtual
+    // time) is dropped.
+    d.dropped += d.ring.Write(frames, count);
 }
 
 }  // namespace ps2host

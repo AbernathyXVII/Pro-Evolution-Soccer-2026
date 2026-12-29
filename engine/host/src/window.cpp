@@ -27,6 +27,7 @@
 #include "ps2host/gs.h"
 #include "ps2host/timeline.h"
 #include "ps2host/run.h"
+#include "ps2host/high_fps.h"
 #include "ps2host/settings.h"
 #include "ps2host/texture_pack.h"
 
@@ -707,11 +708,14 @@ void KeepFullscreenSetting() {
 #endif
 }
 
+/* The pictures a second the screen should divide evenly: the game's blanks, or twice them at 120. */
+float ShownRate() { return float((PictureRateSet() == 120 ? 2e9 : 1e9) / double(FieldNs())); }
+
 bool PumpWindow() {
 #ifdef PS2HOST_VULKAN
     if (g_display) {
         if (!g_display->Pump()) g_closed = true;
-        g_display->SetGameRate(float(1e9 / double(FieldNs())));     // (the game may change it: SetGsCrt)
+        g_display->SetGameRate(ShownRate());     // (the game may change it: SetGsCrt)
         KeepFullscreenSetting();
         if (g_display->TakeCapture()) RequestCapture();
         UpdatePcMenu();                     // F9: the PC settings panel (pc_menu.cpp)
@@ -983,7 +987,7 @@ void PresentFrame() {
             g_closed = true;
             return;
         }
-        g_display->SetGameRate(float(1e9 / double(FieldNs())));
+        g_display->SetGameRate(ShownRate());
         KeepFullscreenSetting();
         std::vector<u32> pixels;
         u32 w = 0, h = 0;

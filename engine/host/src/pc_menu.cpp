@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -84,11 +85,14 @@ struct Choice {
     const char* game_label;                 // short and in capitals, for a game's own menu (PcSettings)
     std::vector<std::string> game_values;
     const char* help;
+    bool scale = false;                     // ends at its last value, not back to the first
 };
 
 std::string OnOff(bool on) { return on ? "on" : "off"; }
 
 const std::vector<Choice>& Choices() {
+    static const std::vector<std::string> kPercents = {"0%",  "10%", "20%", "30%", "40%", "50%",
+                                                       "60%", "70%", "80%", "90%", "100%"};
     static const std::vector<Choice> choices = {
         {"Resolution", {"original", "2x", "3x", "4x", "display"},
          {"Original", "2x", "3x", "4x", "The screen's"},
@@ -125,6 +129,11 @@ const std::vector<Choice>& Choices() {
          [](const std::string& v) { SetSetting("frame_rate", v); },
          "FRAME RATE", {"60", "120", "180", "240", "DISPLAY"},
          "Pictures a second; the game still steps at its own pace."},
+        // A game whose port draws 30, 60 or 120 (OfferPictureRates).
+        {"Frame rate  ", {"30", "60", "120"}, {"30", "60 (the game's)", "120"},
+         [] { return std::to_string(PictureRateSet()); },
+         [](const std::string& v) { SetSetting("frame_rate", v); },
+         "FRAME RATE", {"30", "60", "120"}, "Pictures a second, at the same speed. 120 wants a 120 Hz screen."},
         {"Texture pack", {"on", "off"}, {"On", "Off"},
          [] { return OnOff(texture_pack::Enabled()); },
          [](const std::string& v) {
@@ -142,8 +151,23 @@ const std::vector<Choice>& Choices() {
          [] { return OnOff(WindowGpuBoost()); },
          [](const std::string& v) { SetWindowGpuBoost(v == "on"); },
          "GPU BOOST", {"ON", "OFF"}, "The GPU's clocks kept up: no hitch at a new scene. Off saves battery."},
+        {"Volume", kPercents, kPercents,
+         [] { return std::to_string(AudioVolume()) + "%"; },
+         [](const std::string& v) { SetAudioVolume(std::atoi(v.c_str())); },
+         "VOLUME", kPercents, "How loud the game is.", true},
     };
     return choices;
+}
+
+/* The value `step` further along than the one set. */
+const std::string& Stepped(const Choice& c, int step) {
+    const std::string now = c.get();
+    const int count = int(c.values.size());
+    int at = 0;
+    for (int i = 0; i < count; ++i)
+        if (c.values[std::size_t(i)] == now) at = i;
+    at += step;
+    return c.values[std::size_t(c.scale ? std::clamp(at, 0, count - 1) : (at % count + count) % count)];
 }
 
 // The engine's rows shown: a texture pack's only when one is loaded.
@@ -156,6 +180,7 @@ std::vector<int> Rows() {
         // FRAME RATE: the row for the game's own rate (30 or 60), when it has one.
         if (label == "Frame rate" && HighFpsOwnRate() != 30.0) continue;
         if (label == "Frame rate " && HighFpsOwnRate() != 60.0) continue;
+        if (label == "Frame rate  " && !PictureRatesOffered()) continue;
         if (label != "Texture pack" || texture_pack::Count()) rows.push_back(i);
     }
     return rows;
@@ -310,12 +335,7 @@ void Change(int step) {
         return;
     }
     const Choice& c = Choices()[std::size_t(row.index)];
-    const std::string now = c.get();
-    int at = 0;
-    for (int i = 0; i < int(c.values.size()); ++i)
-        if (c.values[i] == now) at = i;
-    const int count = int(c.values.size());
-    const std::string& to = c.values[std::size_t(((at + step) % count + count) % count)];
+    const std::string& to = Stepped(c, step);
     c.set(to);
     std::fprintf(stderr, "[pc menu] %s: %s\n", c.label, to.c_str());
 }
@@ -378,12 +398,7 @@ void StepPcSetting(int index, int step) {
     for (int i : Rows()) {
         if (n++ != index) continue;
         const Choice& c = Choices()[std::size_t(i)];
-        const std::string now = c.get();
-        int at = 0;
-        for (int v = 0; v < int(c.values.size()); ++v)
-            if (c.values[std::size_t(v)] == now) at = v;
-        const int count = int(c.values.size());
-        c.set(c.values[std::size_t(((at + step) % count + count) % count)]);
+        c.set(Stepped(c, step));
         return;
     }
 }

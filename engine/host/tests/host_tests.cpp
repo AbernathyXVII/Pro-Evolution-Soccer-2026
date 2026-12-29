@@ -42,6 +42,8 @@
 #include "ps2gpu/gs_renderer.h"
 #include "ps2gpu/vblank_fit.h"
 #endif
+#include "ps2host/audio_ring.h"
+#include "ps2host/halfway.h"
 #include "ps2host/refresh_lock.h"
 
 /* vu_corpus.cpp (vurecomp.py --corpus, as the build goes): the random programs, compiled. */
@@ -2543,6 +2545,35 @@ void LibnetSendsDatagrams() {
     Check(call(client.close, {u32(a), 0}) == 0 && call(client.close, {u32(b), 0}) == 0, "libnet: sockets closed");
 }
 
+/* The sound's ring (audio_ring.h): near its target as it plays, back there at
+   once after a hitch, and at the player's volume. */
+void SoundCatchesUpAfterAHitch() {
+    ps2host::AudioRing ring;
+    ring.log = true;
+    const unsigned ms = ps2host::AudioRing::kRate / 1000;
+    const std::vector<short> made(2 * 20 * ms, 16384);              // a field's worth, 0.5 all along
+    std::vector<float> out(2 * 10 * ms);
+    auto play = [&](int fields) {
+        for (int k = 0; k < fields; ++k) {
+            ring.Write(made.data(), 20 * ms);
+            ring.Render(out.data(), 10 * ms);
+            ring.Render(out.data(), 10 * ms);
+        }
+    };
+    play(250);
+    Check(ring.Filled() > 30 * ms && ring.Filled() < 90 * ms && ring.ran_dry == 0 && ring.skipped == 0,
+          "sound: the ring near its target");
+    for (int k = 0; k < 50; ++k) ring.Render(out.data(), 10 * ms);  // half a second without a sample
+    Check(ring.ran_dry == 1 && out.back() == 0.0f, "sound: a hitch plays silence");
+    for (int k = 0; k < 25; ++k) ring.Write(made.data(), 20 * ms);  // which the SPU2 then makes up
+    play(5);
+    Check(ring.Filled() < 90 * ms && ring.skipped > 400 * ms, "sound: no later after a hitch");
+    Check(std::fabs(out.back() - 0.5f) < 1e-4f, "sound: and it plays on");
+    ring.volume = 0.25f;
+    play(5);
+    Check(std::fabs(out.back() - 0.125f) < 1e-4f, "sound: the player's volume");
+}
+
 // A player's bindings: the settings over the defaults, a binding taking its
 // key from the input that had it, and back to the settings as names.
 /* The timer locked to a screen (refresh_lock.h): the multiples, pulling in
@@ -2698,7 +2729,81 @@ void BindingsKeepAndSwap() {
           "bindings: the buttons' names");
 }
 
+/* The picture half way between two steps, from their lists: the ground, players all of one model, and a sprite the
+   game put on the screen itself. The camera moves along x. */
+void StepsBlendHalfWay() {
+    using namespace ps2host::halfway;
+    Shape shape;
+    shape.models = 0x00500000u;
+    shape.halves = 0x200u;
+    int mark = -1;
+    const auto step = [&](float camera, const std::vector<float>& players, u32 sprite, bool later) {
+        Step s;
+        const auto add = [&](const std::shared_ptr<ps2host::Vif1Chain>& chain) {
+            List list;
+            mark = Read(*chain, shape, list);
+            list.chain = chain;
+            s.lists.push_back(std::move(list));
+        };
+        const auto piece = [&](ps2host::Vif1Chain& chain, u32 model, float x, bool turned = false) {
+            const float c = turned ? 0.0f : 1.0f, s = 1 - c;
+            const float matrix[16] = {c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 1, x - camera, 0, 500, 500};
+            const u32 half = u32(chain.runs.size() / 2 % 2) << 9;                       // one half, then the other
+            chain.words.insert(chain.words.end(), {0x03000000u | half, 0x6C048000u});   // BASE, UNPACK of four vectors
+            for (float f : matrix) {
+                u32 word;
+                std::memcpy(&word, &f, 4);
+                chain.words.push_back(word);
+            }
+            chain.words.insert(chain.words.end(), {0x68010000u, 1, 2, 3});              // the model's one vertex
+            chain.runs.insert(chain.runs.end(), {{18u, 0x00400000u}, {4u, model}});
+        };
+        auto ground = std::make_shared<ps2host::Vif1Chain>();
+        piece(*ground, 0x00600000u, 0);
+        piece(*ground, 0x00600100u, 0);
+        add(ground);
+        for (float x : players) {
+            auto player = std::make_shared<ps2host::Vif1Chain>();
+            piece(*player, 0x00700000u, x);
+            if (later) piece(*player, 0x00700200u, x + 2);
+            piece(*player, 0x00700100u, x + 1);
+            add(player);
+        }
+        auto ball = std::make_shared<ps2host::Vif1Chain>();
+        piece(*ball, 0x00800000u, 2 * camera, later);
+        add(ball);
+        auto drawn = std::make_shared<ps2host::Vif1Chain>();
+        drawn->words = {0x07000005u, 0x50000002u, 0x00008001u, 0x10000000u, 0xEu, 0, sprite | sprite << 16, 77, 5, 0};
+        drawn->runs = {{10u, 0x00400000u}};
+        add(drawn);
+        FindCamera(s);
+        return s;
+    };
+    const Step before = step(0, {100, 300}, 16000, false), now = step(10, {320, 110, 900}, 16064, true);
+    Check(mark == 5 && now.lists.back().chain->words[0] == 0, "half way: a list's MARK taken out");
+    std::vector<std::shared_ptr<const ps2host::Vif1Chain>> between;
+    const Result result = Between(before, now, shape, between);
+    Check(result.models == 12 && result.matched == 7 && between.size() == 6, "half way: the lists, each with the last step's");
+    const auto across = [&](std::size_t list, u32 word) {
+        float x = 0;
+        if (list < between.size()) std::memcpy(&x, &between[list]->words[word], 4);
+        return x;
+    };
+    Check(across(0, 14) == -5 && across(0, 36) == -5, "half way: the ground, seen from half way");
+    Check(across(1, 14) == 305 && across(2, 14) == 100, "half way: each player with itself, whatever the order");
+    Check(across(1, 58) == 306 && across(1, 36) == 307, "half way: a piece not drawn before goes along with the others");
+    Check(across(3, 14) == 895, "half way: a player not there before stands still in the world");
+    Check(across(4, 14) == 5 && across(4, 2) == 0 && across(4, 3) == 1, "half way: a ball that turned over keeps its turn");
+    Check(between.size() == 6 && between[5]->words[6] == (16032u | 16032u << 16) && between[5]->words[7] == 77,
+          "half way: vertices already on the screen");
+    Check(Between(now, now, shape, between).changed == 0 && between.empty(), "half way: nothing moved, no picture");
+    const Step elsewhere = step(1000, {100, 300}, 16000, false);
+    Check(Between(before, elsewhere, shape, between).cut && between.empty(), "half way: a cut, no picture");
+}
+
 int main() {
+    SoundCatchesUpAfterAHitch();
+    StepsBlendHalfWay();
     BlanksLockToTheScreen();
     BindingsKeepAndSwap();
     HudAnchorsAndPlaces();

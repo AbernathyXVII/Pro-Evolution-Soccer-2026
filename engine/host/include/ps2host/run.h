@@ -10,6 +10,7 @@
 #include <map>
 #include <string>
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include "ps2host/host.h"
@@ -247,6 +248,16 @@ bool GsSplit();
    thread once the frame's packets are taken, so the EE need not wait for
    them. False when there is no handler: the EE syncs and does it itself. */
 void SetGsFrameHandler(std::function<void(u64)> handler);
+/* A picture shown where the game's port says rather than at the next blank
+   (which then shows none): what the GS displays at this place of its stream,
+   `after_ns` after frame `frame`'s own time (FrameDue). For a port that
+   draws more pictures than the game has blanks. */
+void ShowPicture(u64 frame, u64 after_ns = 0);
+/* What shows it, on the GS thread. */
+void SetGsPictureHandler(std::function<void(u64 frame, u64 after_ns)> handler);
+/* The last frame whose own picture (after_ns 0) came to be shown so: how far
+   the GS thread is behind the EE. */
+u64 PictureShown();
 /* A game's choice (default off; real time, --gpu): a frame's picture is
    taken at its blank's end, not its start - when the GS stream has moved
    past the displayed buffer (the first draw to another, or the next frame's
@@ -272,8 +283,16 @@ struct Vif1Chain {
 /* Each VIF1 chain about to be sent goes to `filter` first (on the EE's
    thread), which may keep it or change it - its words and runs - before it
    is sent: a game's display list kept, or replaced by another (a high frame
-   rate's pictures between its steps). Empty: none (the default). */
+   rate's pictures between its steps). Empty: none (the default). Given a
+   chain of no words, something else is about to go to the GS or come back
+   from it: what the filter kept goes first. */
 void SetVif1ChainFilter(std::function<void(Vif1Chain&)> filter);
+/* A chain of the host's own, sent in turn as a game's is: to VIF1, or
+   (`gif`) by PATH3. Its words are read later (VIF1's worker): not to be
+   changed any more. */
+void SendChain(std::shared_ptr<const Vif1Chain> chain, bool gif = false);
+/* The words of the GIF's source chain at `tadr`, as memory has them now. */
+Vif1Chain ReadGifChain(u32 tadr);
 /* Real time: vertical blanks `factor` times as often as the display's (1:
    as they come) - for stretches the game only waits through, a loading
    screen counting frames while it loads (a game's hook turns it on and
@@ -359,8 +378,9 @@ u64 FrameEndedNs(u64 frame);
    be shown (ClockNs) so frames reach the screen evenly spaced - each the
    same time after the EE ended it, the longest delay of the last few -
    rather than as each happened to come through VIF1's worker and the GS
-   thread. The display's own thread waits for it (Display::PresentImageAt). */
-u64 FrameDue(u64 frame);
+   thread. The display's own thread waits for it (Display::PresentImageAt).
+   `after_ns`: a picture that far into the frame (ShowPicture). */
+u64 FrameDue(u64 frame, u64 after_ns = 0);
 /* How long the GS thread has worked, in all (microseconds). */
 u64 GsBusyMicroseconds();
 /* How long the GPU has worked on what --gpu handed it, in all (microseconds;
@@ -754,6 +774,10 @@ bool AudioActive();
    its virtual frames faster than the device played it - the ring full, the
    sound 0.7 s behind the picture and samples dropped for a minute. */
 void AudioResync();
+/* The player's volume over all the port plays, 0 to 100 by tens (the
+   "volume" setting). */
+int AudioVolume();
+void SetAudioVolume(int percent);
 
 }  // namespace ps2host
 

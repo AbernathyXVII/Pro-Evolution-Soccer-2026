@@ -477,9 +477,10 @@ private:
     void RecordSmaa(VkImage source, std::uint32_t width, std::uint32_t height);
     void DestroySmaa();
     std::string describe_, error_;
-    // PresentImageAt's pictures: copies of the frames' targets, three, each
-    // its copy's command buffer and fence (the GS thread's own pool).
-    static constexpr int kPaced = 3;
+    // PresentImageAt's pictures: copies of the frames' targets, three (five
+    // above 90 a second: as long a wait, of more pictures), each its copy's
+    // command buffer and fence (the GS thread's own pool).
+    static constexpr int kPaced = 5;
     struct PacedPicture {
         VkImage image = VK_NULL_HANDLE;
         VkDeviceMemory memory = VK_NULL_HANDLE;
@@ -1556,7 +1557,8 @@ bool VulkanDisplay::PresentImageAt(std::uint64_t image, int layout, std::uint32_
     int slot = -1;
     {
         std::lock_guard<std::mutex> hold(paced_lock_);
-        for (int i = 0; i < kPaced && slot < 0; ++i)
+        const int used = game_hz_ > 90.0f ? kPaced : 3;
+        for (int i = 0; i < used && slot < 0; ++i)
             if (i != taken_ && std::find(ready_.begin(), ready_.end(), i) == ready_.end()) slot = i;
         if (slot < 0) {
             slot = ready_.front();

@@ -70,14 +70,16 @@ constexpr u32 kMaxRun = kRing / 8;              // the longest run of words one 
 // register the GS keeps (kApply), a vertex (kVertex, the path bits 1 if it
 // may draw), IMAGE data (kImage, quadwords), a line of the trace (kTrace).
 enum : u32 { kQword = 1, kWord = 2, kWords = 3, kPrivileged = 4, kWrap = 5, kFrame = 6, kRegister = 7, kApply = 8,
-             kVertex = 9, kImage = 10, kTrace = 11 };
+             kVertex = 9, kImage = 10, kTrace = 11, kPicture = 12 };
 constexpr u32 kVertexWords = sizeof(gs::Vertex) / 4;
 static_assert(sizeof(gs::Vertex) % 4 == 0, "a vertex is whole words");
 
 std::atomic<u64> g_gs_busy_us{0};       // the GS thread at work, not waiting for more (--frame-times)
 
-// GsFrame's work, on the GS thread at the frame's place in the stream.
+// GsFrame's work, on the GS thread at the frame's place in the stream; and ShowPicture's.
 std::function<void(u64)> g_frame_handler;
+std::function<void(u64, u64)> g_picture_handler;
+std::atomic<u64> g_picture_shown{0};    // PictureShown
 
 // When the EE ended each of the last frames (GsFrame), by frame number.
 std::atomic<u64> g_frame_ended[256];
@@ -311,6 +313,11 @@ void FrameEnd(const u32* e) {
     if (g_hitch) HitchFrame(frame, took, ClockNs());
 }
 
+void Picture(u64 frame, u64 after_ns) {
+    if (g_picture_handler) g_picture_handler(frame, after_ns);
+    if (!after_ns) g_picture_shown.store(frame, std::memory_order_relaxed);
+}
+
 /* The GS thread's entries, unsplit: the calls the EE side made. */
 u32 Whole(const u32* e, u32 at) {
     gs::Gs& g = gs::TheGs();
@@ -323,6 +330,7 @@ u32 Whole(const u32* e, u32 at) {
         case kPrivileged: g.SetPrivileged(e[1], Value(e + 2)); return 4;
         case kRegister: g.WriteRegister(e[1], Value(e + 2)); return 4;
         case kFrame: FrameEnd(e); return 3;
+        case kPicture: Picture(Value(e + 1), Value(e + 3)); return 5;
         case kWrap: return kRing - at;
         default: return 1;
     }
@@ -394,11 +402,12 @@ u32 Decode(const u32* e, u32 at) {
         case kWords: D::Words(g.gif, sink, path, e + 2, count, e[1]); size = 2 + count; break;
         case kPrivileged: D::Privileged(g.gif, sink, e[1], Value(e + 2)); size = 4; now = true; break;
         case kRegister: D::Register(g.gif, sink, e[1], Value(e + 2)); size = 4; break;
-        case kFrame: {
-            u32* out = g_back->Reserve(3);
-            std::memcpy(out, e, 12);
-            g_back->Append(3);
-            size = 3;
+        case kFrame:
+        case kPicture: {
+            size = type == kFrame ? 3 : 5;
+            u32* out = g_back->Reserve(size);
+            std::memcpy(out, e, std::size_t(size) * 4);
+            g_back->Append(size);
             now = true;
             break;
         }
@@ -426,6 +435,7 @@ u32 Back(const u32* e, u32 at) {
         case kImage: g.Image(reinterpret_cast<const gs::u8*>(e + 1), count); return 1 + 4 * count;
         case kPrivileged: g.ApplyPrivileged(e[1], Value(e + 2)); return 4;
         case kFrame: FrameEnd(e); return 3;
+        case kPicture: Picture(Value(e + 1), Value(e + 3)); return 5;
         case kTrace: g.TraceLine(reinterpret_cast<const char*>(e + 1)); return 1 + count;
         case kWrap: return kRing - at;
         default: return 1;
@@ -553,7 +563,23 @@ void GsWords(int path, const u32* words, u32 count, u32 from) {
 }
 
 void SetGsFrameHandler(std::function<void(u64)> handler) { g_frame_handler = std::move(handler); }
+void SetGsPictureHandler(std::function<void(u64, u64)> handler) { g_picture_handler = std::move(handler); }
+u64 PictureShown() { return g_picture_shown.load(std::memory_order_relaxed); }
 
+void ShowPicture(u64 frame, u64 after_ns) {
+    if (Vif1Async() && !OnVif1Worker()) {
+        Vif1Run([frame, after_ns] { ShowPicture(frame, after_ns); });
+        return;
+    }
+    if (!g_feed) return Picture(frame, after_ns);
+    u32* e = g_feed->Reserve(5);
+    e[0] = Header(kPicture, 0, 0);
+    e[1] = u32(frame);
+    e[2] = u32(frame >> 32);
+    e[3] = u32(after_ns);
+    e[4] = u32(after_ns >> 32);
+    g_feed->Publish(5, true);
+}
 
 u64 FrameEndedNs(u64 frame) { return g_frame_ended[frame & 255].load(std::memory_order_relaxed); }
 
@@ -564,7 +590,7 @@ u64 SteadyNowNs() {
                    std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
-u64 FrameDue(u64 frame) {
+u64 FrameDue(u64 frame, u64 after_ns) {
     // The delay each frame came with, the longest of the last 120 (two
     // seconds: a race's heavy moments come together) the one
     // every frame keeps to (and half a millisecond more), so frames go out
@@ -580,12 +606,12 @@ u64 FrameDue(u64 frame) {
         period = BlankPeriodNs();
         std::fill(std::begin(delays), std::end(delays), u64(0));
     }
-    const u64 ended = FrameEndedNs(frame);
+    const u64 blank = FrameEndedNs(frame), ended = blank + after_ns;
     const u64 now = SteadyNowNs();
-    if (!ended || now < ended) return now;
-    delays[next] = now - ended;
+    if (!blank || now < blank) return now;
+    delays[next] = now > ended ? now - ended : 0;       // (a picture further into the frame: often ahead of it)
     next = (next + 1) % 120;
-    if (timeline::On()) timeline::Instant("frame's delay (us)", timeline::Now(), (now - ended) / 1000);
+    if (timeline::On()) timeline::Instant("frame's delay (us)", timeline::Now(), (now > ended ? now - ended : 0) / 1000);
     u64 keep = 0;
     for (u64 d : delays) keep = std::max(keep, d);
     // At least 6 ms: a frame that alone takes longer on its way (a heavy
