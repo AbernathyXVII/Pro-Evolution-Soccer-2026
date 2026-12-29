@@ -56,10 +56,7 @@ constexpr int kKeyRows[] = {bindings::kUp,     bindings::kDown, bindings::kLeft,
                             bindings::kL1,     bindings::kR1,   bindings::kL2,     bindings::kR2,
                             bindings::kL3,     bindings::kR3,   bindings::kStart,  bindings::kSelect};
 
-std::vector<PortOption>& PortOptions() {
-    static std::vector<PortOption> options;
-    return options;
-}
+std::vector<PortOption> g_port_options;
 
 /* The ports' pages, in the order first named. */
 std::vector<std::string> Pages() {
@@ -155,6 +152,10 @@ const std::vector<Choice>& Choices() {
          [] { return std::to_string(AudioVolume()) + "%"; },
          [](const std::string& v) { SetAudioVolume(std::atoi(v.c_str())); },
          "VOLUME", kPercents, "How loud the game is.", true},
+        {"Launcher", {"off", "on"}, {"When needed", "At every start"},
+         [] { return OnOff(SettingOn("launcher")); },
+         [](const std::string& v) { SetSettingOn("launcher", v == "on"); },
+         "LAUNCHER", {"OFF", "ON"}, "The window where the disc image is chosen, before the game."},
     };
     return choices;
 }
@@ -377,8 +378,9 @@ std::array<bool, kInputs> Held() {
 }  // namespace
 
 void AddPortOptions(const std::vector<PortOption>& options) {
-    PortOptions().insert(PortOptions().end(), options.begin(), options.end());
+    g_port_options.insert(g_port_options.end(), options.begin(), options.end());
 }
+const std::vector<PortOption>& PortOptions() { return g_port_options; }
 
 std::vector<PcSetting> PcSettings() {
     std::vector<PcSetting> settings;

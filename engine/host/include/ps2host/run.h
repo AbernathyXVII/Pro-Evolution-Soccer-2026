@@ -490,14 +490,17 @@ void OpenPcMenu();
    after the engine's rows, opened to its options - the same table a port's
    own PC SETTINGS pages show (Burnout 3's GRAPHICS, MODS...), so either
    place changes them. `now` is the value's index among `values` (as shown,
-   in capitals), `set` makes another the setting. Added once, at start. */
+   in capitals), `set` makes another the setting; `launcher`: chosen in the
+   launcher too (launcher.h). Added once, at start. */
 struct PortOption {
     std::string page, name, help;
     std::vector<std::string> values;
     int (*now)() = nullptr;
     void (*set)(int) = nullptr;
+    bool launcher = false;
 };
 void AddPortOptions(const std::vector<PortOption>& options);
+const std::vector<PortOption>& PortOptions();
 /* A port's EXIT GAME: the run ends as when the window is closed. */
 void QuitGame();
 /* A port's look at the 2D on its way to the GS (VIF1 DIRECT, PATH2): each

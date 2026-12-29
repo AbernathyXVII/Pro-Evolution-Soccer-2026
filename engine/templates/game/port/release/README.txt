@@ -30,8 +30,10 @@ Getting started
 
 1. Unzip this folder somewhere you can write to (not Program Files): the
    game keeps its saves and settings beside the executable.
-2. Run the executable. The first time, it asks for your disc image and
-   checks that it is the right disc.
+2. Run the executable. The first time, the launcher asks for your disc
+   image and checks it: Play works only with the right disc. From then on
+   the game starts straight away ("Launcher" in the settings, Esc, shows it
+   again at every start).
 
 Alt+Enter switches between a window and fullscreen.
 

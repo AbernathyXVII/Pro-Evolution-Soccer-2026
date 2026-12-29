@@ -7,6 +7,7 @@
     "mcserv.present_as_existing": "on"
   },
   "executable": "SLES_535.44",
+  "executable_sha256": "5c2be4d40891379fd33094ea212f18e645fa6f796c75a8b4bc2f2a6ef87e95ab",
   "overlays": [
     "overlays/bootset",
     "overlays/defaultdataset",

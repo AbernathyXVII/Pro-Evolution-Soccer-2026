@@ -22,6 +22,7 @@
 #include "ps2host/bindings.h"
 #include "ps2host/host.h"
 #include "ps2host/hud.h"
+#include "ps2host/launcher.h"
 #include "ps2host/libnet.h"
 #include "ps2host/settings.h"
 #include "ps2host/run.h"
@@ -192,6 +193,36 @@ void DiscFindsFilesByPath() {
     disc.Use(image);
     Check(!disc.Find("/dir/added.dat", &file), "a new image has no overlay");
     Check(!disc.Find("/missing.bin", &file), "a new image has no fallback");
+}
+
+// The launcher lets a game start only from the disc its port is made from.
+void LauncherTakesOnlyTheGamesDisc() {
+    using ps2host::kSectorSize;
+    const ps2host::GameDisc game = {"Game", "Game (SLES-12345)", "SLES_123.45",
+                                    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"};    // "abc"
+    const auto problem = [&](const std::string& boot, const std::string& program) {
+        std::vector<u8> image(23 * kSectorSize, 0);
+        image[16 * kSectorSize] = 1;
+        std::memcpy(&image[16 * kSectorSize + 1], "CD001", 5);
+        Record(image, 16 * kSectorSize + 156, 20, kSectorSize, 2, std::string(1, '\0'));
+        const std::string cnf = "BOOT2 = cdrom0:\\" + boot + ";1\r\nVER = 1.00\r\n";
+        const u32 at = 20 * kSectorSize;
+        Record(image, at, 21, u32(cnf.size()), 0, "SYSTEM.CNF;1");
+        Record(image, at + image[at], 22, u32(program.size()), 0, boot + ";1");
+        std::memcpy(&image[21 * kSectorSize], cnf.data(), cnf.size());
+        std::memcpy(&image[22 * kSectorSize], program.data(), program.size());
+        ps2host::Disc disc;
+        disc.Use(image);
+        return ps2host::DiscProblem(disc, game);
+    };
+    Check(problem("SLES_123.45", "abc").empty(), "the game's own disc");
+    Check(problem("SLES_123.46", "abc") == "This is another disc, SLES-12346. The one needed is SLES-12345.",
+          "another game's disc, named as on its box");
+    Check(!problem("SLES_123.45", "abd").empty(), "the game's disc with another program on it");
+    ps2host::Disc nothing;
+    nothing.Use(std::vector<u8>(23 * kSectorSize, 0));
+    Check(!ps2host::DiscProblem(nothing, game).empty(), "no PS2 disc at all");
+    Check(!ps2host::DiscProblem("no such image.iso", game).empty(), "no file there");
 }
 
 void IopReferThreadStatusReportsTheSdkLayout() {
@@ -2825,6 +2856,7 @@ int main() {
     IntcCallsAnswerAsTheKernel();
     Kseg1ReachesDeviceRegisters();
     DiscFindsFilesByPath();
+    LauncherTakesOnlyTheGamesDisc();
     IopReferThreadStatusReportsTheSdkLayout();
     IopLookCtypeTableGivesTheClass();
     IopBlockTransWritesFromAnAddress();

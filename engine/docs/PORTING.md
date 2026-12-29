@@ -107,14 +107,18 @@ The guest's own debug output (`kputs`) appears as `[guest]` lines.
 With `--disc` and no executable, the port boots the one the disc names
 (SYSTEM.CNF's `BOOT2`), read from the image. Started with no arguments at
 all - from Explorer, or a shortcut - a port built with `ps2_add_port(... GAME
-<dir>)` plays: it asks for the player's own disc image the first time (a file
-dialog, checked to be the disc game.json's executable comes from), remembers
-it in `pc_settings.ini` beside the executable, and runs on the GPU with its
-saves in `save/` there (or under that file's `save_directory`), in a window
-with sound and no time limit.
-It is a windowed program, so no console opens beside it: started from a
-terminal it writes to that one, and started with no arguments to a log named
-after it (`burnout3.log`), which an error message points to.
+<dir>)` plays: the launcher (`launcher.h`) asks for the player's own disc
+image the first time and starts nothing without it. It takes only the disc
+game.json's `executable` comes from - by that file's name, and by its SHA-256
+where game.json has it as `executable_sha256` (`certutil -hashfile FILE
+SHA256`) - and shows the port's options marked `launcher` (`PortOption`,
+run.h: the language, say). The image is remembered in `pc_settings.ini` beside
+the executable, and the game starts straight away after that, unless the
+panel's Launcher is "At every start". It runs on the GPU with its saves in
+`save/` there (or under that file's `save_directory`), in a window with sound
+and no time limit. It is a windowed program, so no console opens beside it:
+started from a terminal it writes to that one, and started with no arguments
+to a log named after it (`burnout3.log`), which an error message points to.
 
 F1 shows or hides an FPS counter (the pictures shown a second; setting
 `fps_counter`, off by default). F9 (or L3 + R3 on a controller) opens the

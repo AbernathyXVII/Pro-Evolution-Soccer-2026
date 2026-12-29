@@ -871,6 +871,17 @@ Seen with two cards: "Load all settings" in Player Settings reads both; a career
 With the empty card there, some texts change: "No Option File found" where it was "Memory card
 (PS2) not found". The roads of Edit and OPTIONS now show that one.
 
+## The disc and the launcher
+
+The disc is SLES-53544, for Europe: SYSTEM.CNF has VER 1.02 and VMODE PAL, and boots `SLES_535.44` (2,832,208 bytes, its
+SHA-256 in game.json). Text and sound come in four sets, `E_`, `F_`, `G_` and `S_`: English, French, German and Spanish.
+The Italian release is another disc, SLES-53545, not looked at yet.
+
+Since 2026-12-29 a double click shows the launcher (engine, launcher.h) until it has the image of that disc. It refuses a
+file that is no PS2 disc, another game's disc and a changed `SLES_535.44`, since the translated code fits that one alone.
+The language chosen there is `pes5.language`. Scripted runs in all four went from the start to the Player Settings screen
+of a match with their own words.
+
 ## In the window, at the right speed
 
 SetGsCrt (syscall 2) says which television the program draws for: mode 3 is PAL, 2 NTSC. Until

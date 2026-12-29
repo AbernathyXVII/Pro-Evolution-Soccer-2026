@@ -207,7 +207,7 @@ void RegisterGameOverrides() {
         {"PES 5", "Opening prompts", "Automatically select the startup language.",
          {"AUTO-SELECT", "SHOW"}, StartupPrompts, SetStartupPrompts},
         {"PES 5", "Language", "The language selected when PES 5 starts.",
-         {"ENGLISH", "FRENCH", "GERMAN", "SPANISH"}, StartupLanguage, SetStartupLanguage},
+         {"ENGLISH", "FRENCH", "GERMAN", "SPANISH"}, StartupLanguage, SetStartupLanguage, true},
     });
     ps2host::SetFastLoadingDefault(true);       // every scripted run has read the disc this fast
     // The GPU's whole shader with each blend PES 5 draws with (gpu_pipelines.txt after every mode): made from the

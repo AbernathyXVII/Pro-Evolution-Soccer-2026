@@ -16,10 +16,9 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-#include <commdlg.h>
 
-#include "ps2host/disc.h"
 #include "ps2host/host.h"
+#include "ps2host/launcher.h"
 #include "ps2host/run.h"
 #include "ps2host/settings.h"
 
@@ -85,38 +84,18 @@ std::filesystem::path PlayerSaveDirectory(const std::filesystem::path& here) {
     return here;
 }
 
-/* Whether `path` is an image of the game's disc: the executable it boots is
-   the one the port was translated from (game.json's). */
-bool IsGameDisc(const std::string& path) {
-    ps2host::Disc disc;
-    if (!disc.Open(path)) return false;
-    std::string boot = disc.BootPath();
-    const std::size_t semicolon = boot.find(';');
-    if (semicolon != std::string::npos) boot.resize(semicolon);
-    while (!boot.empty() && (boot[0] == '\\' || boot[0] == '/')) boot.erase(0, 1);
-    return _stricmp(boot.c_str(), PS2HOST_GAME_EXECUTABLE) == 0;
-}
-
-/* The player's disc image, from a file dialog; "" if they cancel. */
-std::string PickDisc() {
-    char file[MAX_PATH] = {};
-    OPENFILENAMEA dialog = {};
-    dialog.lStructSize = sizeof dialog;
-    dialog.lpstrFilter = "Disc images (*.iso; *.cue; *.bin)\0*.iso;*.cue;*.bin\0All files (*.*)\0*.*\0";
-    dialog.lpstrFile = file;
-    dialog.nMaxFile = MAX_PATH;
-    dialog.lpstrTitle = "Choose your " PS2HOST_GAME_NAME " disc image";
-    dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
-    return GetOpenFileNameA(&dialog) ? std::string(file) : std::string();
-}
+/* The disc the port was translated from (game.json's). */
+const ps2host::GameDisc kGameDisc = {PS2HOST_GAME_TITLE, PS2HOST_GAME_NAME, PS2HOST_GAME_EXECUTABLE,
+                                     PS2HOST_GAME_EXECUTABLE_SHA256};
+bool IsGameDisc(const std::string& path) { return ps2host::DiscProblem(path, kGameDisc).empty(); }
 #endif
 
 /* Started without arguments - from Explorer, a shortcut - the port plays its
    game from the player's own disc image: the one chosen before (kept in the
-   PC settings, beside the executable), or asked for and checked to be the
-   game's disc; its saves use the configured Windows save directory. In a window, with
-   sound, using the renderer this build provides, with no time limit (the
-   default is for test runs).
+   PC settings, beside the executable), or the one given in the launcher,
+   which takes only the game's disc; its saves use the configured Windows
+   save directory. In a window, with sound, using the renderer this build
+   provides, with no time limit (the default is for test runs).
    An empty list: the player gave none. */
 std::vector<std::string> PlayArguments(const char* self) {
 #ifdef PS2HOST_GAME_EXECUTABLE
@@ -126,7 +105,8 @@ std::vector<std::string> PlayArguments(const char* self) {
     // The executable's small bootstrap file remembers the disc and, where a
     // port chooses it, the location of the player's data.  Once the host has
     // started, its ordinary PC settings live with those data instead.
-    ps2host::LoadSettings((here / "pc_settings.ini").string());
+    const std::string bootstrap = (here / "pc_settings.ini").string();
+    ps2host::LoadSettings(bootstrap);
     const std::filesystem::path save_directory = PlayerSaveDirectory(here);
     // The bootstrap belongs to the port, while the later settings load belongs
     // to the player's save folder.  Carry this compatibility choice forward
@@ -135,10 +115,10 @@ std::vector<std::string> PlayArguments(const char* self) {
     const bool memory_card_is_preconnected =
         ps2host::SettingOn("mcserv.present_as_existing", PS2HOST_PRECONNECTED_MEMORY_CARD != 0);
     std::string disc = ps2host::Setting("disc");
+    std::error_code error;
     // None chosen yet, or gone: an image of the game's disc beside the
     // executable is taken without asking.
     if (!IsGameDisc(disc)) {
-        std::error_code error;
         for (const auto& entry : std::filesystem::directory_iterator(here, error)) {
             std::string ext = entry.path().extension().string();
             for (char& ch : ext) ch = char(tolower(static_cast<unsigned char>(ch)));
@@ -148,14 +128,15 @@ std::vector<std::string> PlayArguments(const char* self) {
             }
         }
     }
-    while (!IsGameDisc(disc)) {
-        if (!disc.empty() && GetFileAttributesA(disc.c_str()) != INVALID_FILE_ATTRIBUTES)
-            MessageBoxA(nullptr, ("This is not an image of the " PS2HOST_GAME_NAME " disc "
-                                  "(" PS2HOST_GAME_EXECUTABLE "):\n\n" + disc).c_str(),
-                        PS2HOST_GAME_NAME, MB_OK | MB_ICONWARNING);
-        disc = PickDisc();
+    // What the launcher shows and changes besides the disc is the player's:
+    // in the settings the host loads, with the saves.
+    std::filesystem::create_directories(save_directory, error);
+    ps2host::LoadSettings((save_directory / "pc_settings.ini").string());
+    if (ps2host::SettingOn("launcher") || !IsGameDisc(disc)) {
+        disc = ps2host::Launcher(disc, kGameDisc);
         if (disc.empty()) return {};
     }
+    ps2host::LoadSettings(bootstrap);
     if (disc != ps2host::Setting("disc")) ps2host::SetSetting("disc", disc);
     // No terminal to read: what the run says goes to a log beside it. Opened
     // once, shared (fopen's would lock the file to one stream), and given to
@@ -211,6 +192,17 @@ void AttachTerminal() {
 
 int main(int argc, char** argv) {
     AttachTerminal();
+    if (!HasAvx2()) {
+        std::fprintf(stderr, "This build needs a processor with AVX2 (Intel Haswell, AMD Excavator or later).\n");
+        return 70;
+    }
+#ifdef PS2HOST_GAME_TITLE
+    ps2host::SetGameTitle(PS2HOST_GAME_TITLE);      // the window's (game.json's "title")
+#endif
+    ps2host::RegisterFunctions(kGuestFunctions, kGuestFunctionCount);
+    ps2host::RegisterOverlays(kGuestOverlays, kGuestOverlayCount);
+    ps2host::RegisterCodeChecks(kGuestCodeChecks, kGuestCodeCheckCount);
+    RegisterGameOverrides();                        // before the launcher, which shows the port's options
     std::vector<std::string> play;
     std::vector<char*> play_argv;
     if (argc == 1) {
@@ -221,20 +213,9 @@ int main(int argc, char** argv) {
         argc = int(play.size());
         argv = play_argv.data();
     }
-    if (!HasAvx2()) {
-        std::fprintf(stderr, "This build needs a processor with AVX2 (Intel Haswell, AMD Excavator or later).\n");
-        return 70;
-    }
-#ifdef PS2HOST_GAME_TITLE
-    ps2host::SetGameTitle(PS2HOST_GAME_TITLE);      // the window's (game.json's "title")
-#endif
 #ifdef PS2HOST_GAME_VERSION
     std::fprintf(stderr, "[port] %s, version %s\n", PS2HOST_GAME_TITLE, PS2HOST_GAME_VERSION);
 #endif
-    ps2host::RegisterFunctions(kGuestFunctions, kGuestFunctionCount);
-    ps2host::RegisterOverlays(kGuestOverlays, kGuestOverlayCount);
-    ps2host::RegisterCodeChecks(kGuestCodeChecks, kGuestCodeCheckCount);
-    RegisterGameOverrides();
     const int code = ps2host::Main(argc, argv);
     // The incremental porting runner consumes pes5.log after each stopped
     // discovery.  Keep the normal user-facing diagnostic, but let that runner

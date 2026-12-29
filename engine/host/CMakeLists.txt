@@ -51,6 +51,7 @@ add_library(ps2host STATIC
     ${CMAKE_CURRENT_LIST_DIR}/src/window.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/settings.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/hud.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/src/launcher.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/libnet.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/logitech.cpp
     ${CMAKE_CURRENT_LIST_DIR}/src/bindings.cpp
@@ -179,7 +180,8 @@ if(MSVC)
     target_link_libraries(ps2host PRIVATE dbghelp winmm)  # ...which resolves them; 1 ms sleeps
 endif()
 if(WIN32)
-    target_link_libraries(ps2host PRIVATE ws2_32)         # the IOP's inet (iop_inet.cpp)
+    target_link_libraries(ps2host PRIVATE ws2_32          # the IOP's inet (iop_inet.cpp)
+                          bcrypt comctl32 comdlg32 dwmapi) # the launcher (launcher.cpp)
 endif()
 
 # The host's own tests, which need no game.
@@ -208,8 +210,10 @@ target_include_directories(ps2host_tests PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src)
 #     SOURCES <the game's own sources: overrides, enhancements>
 #     GAME <the game's directory, with game.json>)
 # With GAME, the port started without arguments (from Explorer, say) plays the
-# game from the player's own disc image: asked for the first time (and checked
-# to be the disc game.json's executable comes from), remembered after. And the
+# game from the player's own disc image: the launcher (launcher.h) asks for it
+# the first time and takes only the disc game.json's executable comes from - by
+# that file's name, and its SHA-256 where game.json has "executable_sha256" -
+# and it is remembered after. And the
 # executable carries the game's icon (the window's and the taskbar's too): the
 # port's own, port/icon.ico - or build/port/icon.ico where a player made one
 # for their own build (from their disc: a game's port/tools/make_icon.py). The
@@ -243,11 +247,17 @@ function(ps2_add_port target)
         if(no_version)
             set(game_version "0.0.0")
         endif()
+        string(JSON game_sha256 ERROR_VARIABLE no_sha256 GET ${game_json} executable_sha256)
+        if(no_sha256)
+            set(game_sha256 "")
+        endif()
+        # (main.cpp's alone: one of the target's would compile all the translated code again)
+        set_property(SOURCE ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/src/main.cpp APPEND PROPERTY
+                     COMPILE_DEFINITIONS PS2HOST_GAME_EXECUTABLE_SHA256="${game_sha256}")
         target_compile_definitions(${target} PRIVATE PS2HOST_GAME_NAME="${game_name}"
                                                      PS2HOST_GAME_TITLE="${game_title}"
                                                      PS2HOST_GAME_VERSION="${game_version}"
                                                      PS2HOST_GAME_EXECUTABLE="${game_executable}")
-        target_link_libraries(${target} PRIVATE comdlg32)
         set(icon ${game_dir}/build/port/icon.ico)
         if(NOT EXISTS ${icon})
             set(icon ${game_dir}/port/icon.ico)

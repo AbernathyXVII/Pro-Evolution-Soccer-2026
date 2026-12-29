@@ -22,7 +22,8 @@ What you need
 * Windows 10 or 11, 64-bit
 * A processor with AVX2
 * A graphics card with a Vulkan 1.3 driver
-* Your own disc image of Pro Evolution Soccer 5 (SLES_535.44)
+* Your own disc image of Pro Evolution Soccer 5 (SLES-53544: the European
+  disc in English, French, German and Spanish)
 
 
 Getting started
@@ -30,8 +31,10 @@ Getting started
 
 1. Unzip this folder somewhere you can write to (not Program Files): the
    game keeps its saves and settings beside the executable.
-2. Run the executable. The first time, it asks for your disc image and
-   checks that it is the right disc.
+2. Run the executable. The first time, the launcher asks for your disc
+   image and your language. It checks the image: Play works only with the
+   right disc. From then on the game starts straight away ("Launcher" in the
+   settings, Esc, shows it again at every start).
 
 Alt+Enter switches between a window and fullscreen.
 
