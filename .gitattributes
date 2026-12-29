@@ -1,0 +1,2 @@
+# cmd wants its line ends, in a downloaded archive too.
+*.bat text eol=crlf

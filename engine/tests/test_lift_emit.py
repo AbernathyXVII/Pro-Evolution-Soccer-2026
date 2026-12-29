@@ -27,5 +27,21 @@ class HandTranslated(unittest.TestCase):
                                               "lifted"), set())
 
 
+class WriteChunks(unittest.TestCase):
+    def test_what_has_not_changed_is_left_alone(self):
+        """Or every build would compile everything again."""
+        text = "void F_%08X(lifted::Context& c) {\n}\n"
+        lifted = {a: text % a for a in range(0x100000, 0x100000 + 4 * (lift.CHUNK + 1), 4)}
+        with tempfile.TemporaryDirectory() as directory:
+            first, second = lift.write_chunks(lifted, directory, "lifted")
+            for path in (first, second):
+                os.utime(path, (1, 1))
+            lifted[max(lifted)] += "/* longer */\n"
+            lift.write_chunks(lifted, directory, "lifted")
+            self.assertEqual([os.path.getmtime(path) == 1 for path in (first, second)], [True, False])
+            self.assertEqual(lift.write_chunks({0x100000: text % 0x100000}, directory, "lifted"), [first])
+            self.assertEqual(os.listdir(directory), ["lifted_000.cpp"])
+
+
 if __name__ == "__main__":
     unittest.main()

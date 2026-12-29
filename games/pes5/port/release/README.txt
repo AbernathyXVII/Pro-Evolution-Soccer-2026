@@ -1,17 +1,12 @@
-Pro Evolution Soccer 5 - PC port, version {version}
-==================================================
+Pro Evolution Soccer 5 for Windows
+==================================
 
-An unofficial, fan-made native Windows port of Pro Evolution Soccer 5 (PS2). The game's
-PS2 program was translated to C++ and compiled for the PC; it runs on your
-computer directly, not in an emulator.
+You built this game from your own disc, and it is for you alone: pes5.exe holds
+the disc's program, translated. Do not share it. Anyone can build their own from
+their own disc: https://github.com/AbernathyXVII/Pro-Evolution-Soccer-2026
 
-This download contains NO game content. You need your own copy of the
-game: an ISO disc image you made from your own disc (SLES_535.44).
-Nothing of the game - no textures, sounds, music, movies or data - is
-included, and none is downloaded: everything comes from your disc image.
-
-Not affiliated with, endorsed by or sponsored by the game's publisher or
-developer. Its trademarks belong to their owners.
+It is unofficial and fan-made, not affiliated with, endorsed by or sponsored by
+the game's publisher or developer. Its trademarks belong to their owners.
 
 This is an ALPHA: expect bugs.
 
@@ -22,21 +17,27 @@ What you need
 * Windows 10 or 11, 64-bit
 * A processor with AVX2
 * A graphics card with a Vulkan 1.3 driver
-* Your own disc image of Pro Evolution Soccer 5 (SLES-53544: the European
-  disc in English, French, German and Spanish)
+* The disc image the game was built from (SLES-53544: the European disc in
+  English, French, German and Spanish). The pictures, sounds and everything else
+  are read from it as you play.
 
 
 Getting started
 ---------------
 
-1. Unzip this folder somewhere you can write to (not Program Files): the
-   game keeps its saves and settings beside the executable.
-2. Run the executable. The first time, the launcher asks for your disc
-   image and your language. It checks the image: Play works only with the
-   right disc. From then on the game starts straight away ("Launcher" in the
-   settings, Esc, shows it again at every start).
+Run pes5.exe. The first time, the launcher asks for your disc image and your
+language. It checks the image: Play works only with the right disc. From then on
+the game starts straight away ("Launcher" in the settings, Esc, shows it again at
+every start).
+
+Italian is on another disc, SLES-53545. If you have an image of that one too,
+choose ITALIAN: the launcher asks for it once, and copies its texts and commentary
+beside the game.
 
 Alt+Enter switches between a window and fullscreen.
+
+You can move this folder where you like, but not to Program Files: the game keeps
+its saves and settings in it.
 
 
 Controls
@@ -51,21 +52,12 @@ Files beside the executable
 ---------------------------
 
   pc_settings.ini   your settings, and where your disc image is
-  save\             the game's saves: bring it along to a new version
-  emblems.bin       optional, not included: the clubs' own crests, made from your
-                    pictures with games/pes5/tools/emblems.py in the source
-  logos.bin         optional, not included: the competitions' own logos, made from
-                    your pictures with games/pes5/tools/logos.py in the source
+  save\             the game's saves
+  I_*.AFS           optional: the Italian texts and commentary, from their disc
+  emblems.bin       optional: the clubs' own crests, made from your pictures with
+                    games/pes5/tools/emblems.py in the source
+  logos.bin         optional: the competitions' own logos, made from your pictures
+                    with games/pes5/tools/logos.py in the source
   *.log             what the last run did (useful in a bug report)
 
-
-Known issues
-------------
-
-(The game's own - fill in.)
-
-
-Licences
---------
-
-Third-party licences are in THIRD-PARTY-NOTICES.txt.
+Building again after an update replaces pes5.exe and this file, nothing else.

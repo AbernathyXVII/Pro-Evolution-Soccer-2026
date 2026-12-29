@@ -11,6 +11,8 @@ Spanish (SLES-53544). What the tools take from it stays on your PC.
 
 - A launcher asks for your disc image the first time, and for the language. It takes only the right disc, and without it
   the game does not start.
+- Texts and commentary in English, French, German and Spanish. In Italian too, if you also have a disc image of the
+  Italian release (SLES-53545): choose ITALIAN in the launcher, and it copies what it needs from there.
 - Every mode but the network one: single matches, Master League, League, Cup, Training, Edit and the options.
 - 30, 60 or 120 pictures a second at the same game speed, drawn by the graphics card with Vulkan.
 - Wide screens up to 21:9, which show more of the pitch instead of a stretched picture.
@@ -18,10 +20,30 @@ Spanish (SLES-53544). What the tools take from it stays on your PC.
   [games/pes5/tools](games/pes5/tools) make them from your own pictures.
 - Saves are plain files in a folder beside the program.
 
-## What is missing
+## Build the game from your disc
 
-**The game can't be built from this repository alone yet.** The tools translate the program from your disc, but 26 files
-of corrections made by hand contain game code, so they are not published.
+There is no download of the game, because it would hold the disc's program: each player builds their own.
+
+You need Windows 10 or 11 (64-bit), a processor with AVX2, a graphics card with a Vulkan 1.3 driver, 10 GB of free space
+(most of it for the compiler) and your disc image. You also need three free programs. These commands, in a PowerShell
+window, install them:
+
+```powershell
+winget install Python.Python.3.13
+winget install Git.Git
+winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
+Then:
+
+1. Download this repository (Code, Download ZIP) and extract it to a folder with a short path, such as `C:\PES5`.
+2. Drop your disc image on `build.bat`, or double click it and choose the image.
+3. Wait. It took 25 minutes on the PC it was tried on, and a slower one can take over an hour. If it stops, start it
+   again: it goes on from there.
+4. The game is in the new folder `PES5`. Run `pes5.exe`; the `README.txt` beside it has the controls.
+
+**Don't share `pes5.exe`: it holds the game's program, translated.** The folder `games` is only needed to build again,
+after an update: your saves and settings, in `PES5`, stay as they are.
 
 ## What is here
 

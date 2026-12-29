@@ -85,7 +85,7 @@ constexpr Club kClubs[] = {
     {0x79, "Werder Bremen", "SVW"},
     {0x7D, "Cagliari", "CAG"},
     {0xB4, "Benfica", "BEN"},
-    {0xB5, u8"Be\u015Fikta\u015F", "BJK"},
+    {0xB5, "Besiktas", "BJK"},
     {0xB9, "Club Brugge", "BRU"},
     {0xBC, u8"Fenerbah\u00E7e", "FEN"},
     {0xBE, "Lokomotiv Moscow", "LOK"},
@@ -106,12 +106,15 @@ constexpr const char* kTaken[] = {
     "RSO", "ZAR", "DEP", "ESP", "MAL", "SEV", "VAL", "VIL", "CTC", "DJU", "KEV", "KNH", "POR", "GTS", "RAN", "RBG",
 };
 
-// Each club once and in the table's order, its letters three - the game copies four bytes - and no other club's.
+// Each club once and in the table's order, its letters three - the game copies four bytes - and no other club's. Its name
+// in the letters the game's font has, up to U+00FF.
 constexpr bool Sound() {
     const auto same = [](const char* a, const char* b) { return a[0] == b[0] && a[1] == b[1] && a[2] == b[2]; };
     for (std::size_t i = 0; i < std::size(kClubs); ++i) {
         if (!kClubs[i].letters[0] || !kClubs[i].letters[1] || !kClubs[i].letters[2] || kClubs[i].letters[3]) return false;
         if (i && kClubs[i].team <= kClubs[i - 1].team) return false;
+        for (const char* c = kClubs[i].name; *c; ++c)
+            if (static_cast<unsigned char>(*c) > 0xC3) return false;
         for (std::size_t j = 0; j < i; ++j)
             if (same(kClubs[i].letters, kClubs[j].letters)) return false;
         for (const char* letters : kTaken)

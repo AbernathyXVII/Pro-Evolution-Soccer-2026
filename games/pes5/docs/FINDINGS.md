@@ -33,42 +33,39 @@ title screen shows "PRESS ANY BUTTON". Before, runs stopped about ten frames
 after the movie. Runs now stop only in code from RAM (overlays) and at the
 nine refused functions.
 
-## Translations kept by hand
+## From the disc alone
 
-Several overlays load different code at the same addresses (the front end's
-0x008B2778-0x008B4A60, for one), and `port.py` lifts run-time code from the last
-RAM dump only. Regenerating therefore replaces a translation that was right for
-another screen, and it deletes anything edited in `build/port/generated/`. The
-46 functions lifted or corrected by hand up to 2026-12-18 are in
-`src/lifted/manual_*.cpp`, which generate() leaves alone, and `config/names.csv`
-says where each came from. Like the rest of `src/`, those files hold the game's
-code and stay out of Git. A hand fix goes there, never into `generated/`.
+Until 2026-12-29 the game could be built on one PC only. Besides the disc it took files that hold
+the game's code and so are not published: 26 files of functions lifted or corrected by hand up to
+2026-12-18 (`src/lifted/manual_*.cpp`), the code that runs had found, as bytes of their RAM, and
+the VU programs recorded from runs. Every byte of them is in the disc's executable or in one of its
+overlays. So the repository has only the addresses, and `tools/build.py` makes the rest from the
+player's disc:
 
-Until 2026-12-24 the host ran a translation made from RAM on whatever code was
-at its address. Codex's eleven at 0x008B2778-0x008B4A60 came from two RAM
-captures (2026-11-11 and 2026-11-12). Earlier screens and the intro movie hold
-other code there, and ran them anyway: 0x008B3BB0's was a bare return where an
-earlier screen has a 408-byte function. Now dispatch.cpp keeps the bytes each
-translation from RAM was made from (`ps2host::CodeCheck`), and the host
-compares them at every call. Other code there stops the run: "whose code is
-not the code its translation was made from". An address where screens hold
-different code is a hand file with one translation per code, each with its
-bytes. Code that is none of them stops the run with "unrecognized overlay code
-at 0x...", and the discovery cycles add a translation of the code in the stop's
-RAM. 0x005D97D0 is one outside the front end: two modules load different code
-there.
+- `config/found.csv` has the 274 function starts that runs, or a search, found and the analysis
+  misses ("Function starts the analysis misses" below): 125 in the executable, 147 in 16 overlays,
+  and two routines that the program copies to 0x80075000 and 0x80076000, with where from. port.py
+  translates them NOT VERIFIED, like what a run finds.
+- `tools/microcode.py` knows where the executable keeps the two images of microcode, and the 47
+  addresses where their programs start. It follows what a run from each can reach, as the host's
+  recorder does. The list it writes is the recorded one, byte for byte.
+- `port/overrides.cpp` has 0x0010FCD0, the only function of the hand files that was written and
+  not lifted: it installs an interrupt handler, and returns with an ERET.
 
-The menu after the title screen loads its code at 0x008E9800-0x008EC000. An
-earlier screen, which Codex captured on 2026-11-10, has other code there.
-generate() lifts such code from the sections that build/port/runtime-code
-keeps, one per function, starting at its address. It used to take the first
-section that held the address, in file-name order. So the menu's
-0x008EAFE0-0x008EB0E8 (264 bytes) re-translated the earlier screen's
-0x008EB060 with the menu's code (cycle 524). Now a function's own section comes
-first (port.covering_sections). Where both screens have a function at the
-same address, each keeps a variant in a hand file. The discovery cycles undo
-what passo_ram.py added to the cache if it would change another translation,
-then make the new function a hand file (cycles 516 and 524).
+The rest was not needed. 60 functions of the hand files are what lift.py makes today of the same
+bytes. Ten were variants for the executable's own code at an overlay's address, which the host runs
+with the translation of the original (FindCopy). Of the 472 translations made from RAM, 470 were an
+overlay's code at its own address, where the host takes the overlay's translation first.
+
+`lift.py --emit --unchecked` translates without checking: the executable and the 24 overlays take
+seconds, not 4.6 hours. They were checked here, and build.py takes only the disc that has this
+executable (its SHA-256 is in game.json).
+
+Built like that from the repository's files and the disc image, with nothing else, it took 24 minutes
+(two compile jobs). That game goes through the eight roads to their end, with the same functions as
+the one built here before. Of the 3,442 pictures 3,436 are the same, byte for byte. The other six, menus of
+the Master League, have seven points of difference, the edge of one letter in a moving line. It comes
+from Besiktas, written another way since the same day: with the name as it was they are the same too.
 
 ## Overlays from OVER.AFS
 
@@ -115,17 +112,16 @@ cases, and game.ovl's 0x00C2F738 and 0x00C2F740, cases of another. Read against 
 original they are right: only the check's memory, which is not the game's, made them
 disagree. One function of https.ovl, 0x0091B4A0 (863
 places a register jump can land), keeps MSVC at /O2 on its file for about an
-hour, in lift.py's check and in the game's build alike.
+hour. The game's build gives that file /Od, and two seconds are enough: only
+NETWORK runs it.
 
 build/port/runtime-code had kept 473 sections from runs. 425 of them are an
 overlay's code, byte for byte, at their address. The others are BOOT.AFS and
 11 captures of zeros. The boot reads BOOT.AFS whole to 0x008B0FB0: bootset.ovl
 lands at its own address, and the code and data from 0x008B5500 run where they
-are. That code is in no overlay. Neither are the second variants of some hand
-files, which are the bytes of one of the executable's functions at an overlay
-address (at 0x005D9590 a run found SLES_535.44's bytes from +0x4B2A0). Such
-code runs the game's own translation from RAM, or a hand file's variant, as
-before.
+are. That code is in no overlay. Neither are some functions of the executable
+that runs found at an overlay's address (at 0x005D9590, SLES_535.44's bytes from
++0x4B2A0).
 
 The executable's calls into an overlay's range are function starts in the
 analysis of every overlay there. defaultdataset.ovl got one at 0x008EB0F0, in
@@ -142,19 +138,10 @@ same order as before. It also calls 11 more, each where the analysis begins a
 function that a translation from RAM held whole. 394 of the functions it
 calls run an overlay's translation. Before, 248 ran translations from RAM, 74
 ran hand variants and 49 ran copies; now 5, 0 and 2 do. With all 24
-overlays, and without the hand files below, the run is the same, call for
-call.
+overlays the run is the same, call for call.
 
-The host looks in the overlays first, so a hand file whose every variant is an
-overlay's translation no longer ran. 65 of the 87 hand files named after an
-address were such. They were removed on 2026-12-24, with their lines in
-`config/names.csv`. The 22 left each have a variant that is no overlay's
-code: BOOT.AFS's, or a function of the executable's at that address. In place
-of the 65, generate() translates 63 of their addresses from RAM again, as it
-does any other address a run found. The captures it has there are mostly of
-other code (BOOT.AFS's, at 0x008B1208-0x008B4C68). Those translations do not
-run on an overlay's code: the host finds the overlay's translation first, and
-compares a RAM translation's bytes before it runs one.
+The host looks in the overlays first, and compares a RAM translation's bytes
+before it runs one.
 
 ## Memory card
 
@@ -252,8 +239,9 @@ is thread 5 (0x0015EC90, priority 8): while the main thread waits, it counts at
 The player's code is an overlay at 0x008B1870-0x008BC1D0, where other screens
 load other code. Run with those screens'
 translations, the decoder returned to address 1 (0x008B3908's epilogue pops
-another frame). See "Translations kept by hand" for the byte check that now
-stops such a call.
+another frame). Since then dispatch.cpp keeps the bytes that each translation
+from RAM was made from (`ps2host::CodeCheck`), and the host compares them at
+every call: other code there stops the run.
 
 The main menu left alone for two and a half minutes goes back to the title's code
 and plays the movie again. Until 2026-12-25 that stopped the run: "thread 16 left
@@ -875,12 +863,42 @@ With the empty card there, some texts change: "No Option File found" where it wa
 
 The disc is SLES-53544, for Europe: SYSTEM.CNF has VER 1.02 and VMODE PAL, and boots `SLES_535.44` (2,832,208 bytes, its
 SHA-256 in game.json). Text and sound come in four sets, `E_`, `F_`, `G_` and `S_`: English, French, German and Spanish.
-The Italian release is another disc, SLES-53545, not looked at yet.
+Italian is on another disc: see the next section.
 
 Since 2026-12-29 a double click shows the launcher (engine, launcher.h) until it has the image of that disc. It refuses a
 file that is no PS2 disc, another game's disc and a changed `SLES_535.44`, since the translated code fits that one alone.
 The language chosen there is `pes5.language`. Scripted runs in all four went from the start to the Player Settings screen
 of a match with their own words.
+
+## Italian, from another disc
+
+Italy has a release of its own, SLES-53545. It has this disc's files, but BOOT.AFS and the program (SLES_535.45) differ,
+and Italian is its only language: `I_TEXT.AFS` and `I_SOUND.AFS`. Both programs know five languages, with the same tables.
+So since 2026-12-29 the game speaks Italian with those two files laid over this disc (`Disc::AddFileFrom`).
+
+- The languages' numbers: 0 English, 1 French, 2 German, 3 Italian, 4 Spanish. The one in use is at 0x004EAA58 for the
+  commentary and at 0x004EAA5C for the texts; 0x001CD6C0 sets it and 0x001CD6A0 gives it. 0x00180A30 opens a language's
+  archive, from the table at 0x003ACC70: at the start (0x001B1E6C), after the menu of the languages (bootset.ovl,
+  0x008B2140) and after an option file is loaded (memorycard.ovl, 0x005FB2E8).
+- The tables of the archives' entries have a column for each language: 0x0039FF50, 0x0039FCC0 (27 groups of texts) and
+  0x0039E2E0 (276 pictures). I_TEXT.AFS has 303 entries, as many as E_TEXT.AFS, and 254 are the same bytes. Two pairs are
+  the other way round (295 and 296, 299 and 300), as the tables say. The 8,363 texts have the same numbers.
+- The menu of the languages (bootset.ovl, 0x008B1D30) has four rows, from 0x008B4EE0, 0x008B4EF0 and 0x008B4F00: 0, 1, 2
+  and 4. With Italian chosen in the launcher the first one is Italian's, not English's (`LanguageMenu`, overrides.cpp).
+- An option file has its commentary's language, and loading it sets that (from 0x005FA180). Not to Italian nor from it
+  (`SetLanguage`): the launcher's choice does that alone, so an older save does not bring back the English commentary.
+- The competitions' real names change gender in Italian, and their articles with them ("nel Campionato WEFA" is "nella
+  Champions League"): competitions.h has 26 pairs for it, first in its table. One text says Asian Cup where the
+  English one says Africa Cup (66:26): that is the disc's own mistake, left as it is.
+- The disc's root directory gives its size as the 1,342 bytes in use, not in whole sectors as the standard wants. A file
+  added there went past it, and was not found, until disc.cpp raised it.
+
+The first time ITALIAN is chosen the launcher asks for an image of that disc, checks its program and copies the two files
+(323 MB) beside the settings. In the game's panel Italian can be chosen only when they are there.
+
+Seen in Italian: the eight roads to their end, the seven leagues and the seven cups, the museum, the menu of the
+languages to French and back, 16:9, a save made in English and one made in Italian, each opened in both. A match in
+Italian reads its commentary from I_SOUND.AFS alone. Nobody has listened to it yet.
 
 ## In the window, at the right speed
 
@@ -1045,7 +1063,7 @@ the real ones, Premier League, Champions League, Serie B (competitions.h). Only 
 of the game's own memory does, nor of a save.
 
 - Every text is asked for as group << 16 | number. GetText is 0x001F03D0, 0x001EFBB0 finds the group's file in
-  E_, F_, G_ or S_TEXT.AFS (the same numbers in the four languages) and 0x001EFB10 the text's entry there: u16
+  E_, F_, G_, I_ or S_TEXT.AFS (the same numbers in every language) and 0x001EFB10 the text's entry there: u16
   number, u16 the number of its short form, u16 bytes with the terminator, u16 letters, u32 the string, in UTF-8.
   A menu's fixed labels (0x001D6BA0) and the short form of a text too wide for its place (0x001B5080) ask 0x001EFB10
   without GetText, so that is the one overridden. The new entries are below the executable, from 0x00090000, where
@@ -1069,7 +1087,7 @@ the next section but one.
 
 Seen with them: a career from its first screens, in both divisions, with their cups, the two European ones and the
 season after; League and Cup with their tables, trees, match titles and saves; Edit's list, and its editor on the
-longest name; the museum; League's list in the other three languages. The news that end with one of the four names
+longest name; the museum; League's list in French, German and Spanish. The news that end with one of the four names
 (1E:48 to 4D, 50, 51) never came up, in whole seasons.
 
 Against the references made before, the roads' pictures differ where a name is, and in Edit's juggling player, who
@@ -1086,6 +1104,7 @@ nothing of a save changes.
   less 0x40) and flags, of which the lowest says licensed. Name and letters are pointers, so ours go in before main
   (0x0011FA10). What Edit gave is elsewhere, 0x8C bytes a club from *0x004F17F8 with a flag at +0x6E, and the game looks
   there first. It copies names into 0x31 bytes and letters into four, and squeezes a name too wide for its place.
+- The font has the letters up to U+00FF, and leaves a gap for any other: so it is Besiktas, without its cedillas.
 - The letters tell the clubs apart in the formation screens, at half and full time, in the tables and in the saves, so
   no two are the same: the usual ones of Liverpool, Portsmouth and Sparta Praha are those of Livorno, Porto and Sparta
   Rotterdam, which have the licence and keep them.
@@ -1124,7 +1143,7 @@ SHIELD on the Europa League's.
   begins with 0x29857294 and its size, and has its number at +0x0C, then, u16, where its pixels are (+0x10), where its
   palette is (+0x12), its width (+0x14) and its height (+0x16), and the format of its pixels at +0x19: 0x13 for 8
   bits, 0x14 for 4. The pixels wait there to be uploaded, so ours are written over them.
-- E_, F_, G_ and S_TEXT.AFS have the same numbers: 206 to 235 are the competitions' openings, 128x128; 132 to 138 the
+- E_, F_, G_, I_ and S_TEXT.AFS have the same numbers: 206 to 235 are the competitions' openings, 128x128; 132 to 138 the
   leagues' menus; 140, 142, 145 and 146 walls that have a logo in them, 512x512; 258 the museum, 64x64. They have 8
   bits a pixel, in the order of an upload as 32-bit ones, half as wide and as high.
 - 0_TEXT.AFS has the award ceremonies at 94 to 112 and the trophies that wait beside the pitch at 222 to 231. These
@@ -1214,7 +1233,7 @@ two whole matches, every one equal.
 
 ## VU1's programs, compiled ahead
 
-The 3D of PES 5 comes from 47 VU1 programs (3,311 instruction pairs). 43 of them were
+The 3D of PES 5 comes from 47 VU programs, two of them VU0's (3,311 instruction pairs). 43 of them were
 recorded with `--vu-interpret --vu-record` in a match, penalties, the pause menu, the
 Master League and its training (engine/docs/PORTING.md), and are compiled with the
 game since 2026-12-25. The last four draw the trophies of Museum's Cup Gallery, and were
@@ -1238,14 +1257,12 @@ gaps.py looks for functions between the known ones. Three kinds escape it:
 2026-12-25 every direct call and every code address in the executable and the 24
 overlays was compared with the known starts. The executable had five without
 one: 0x0020F250, 0x0029F780, 0x0029F790, 0x002FA920 (netlib.ovl calls it) and
-0x00303070 (a pointer names it). They are now in `build/port/discovered.txt`,
-like those a run finds, and generate() translates them NOT VERIFIED. The
+0x00303070 (a pointer names it). They are now in `config/found.csv`, and
+generate() translates them NOT VERIFIED. The
 overlays had six: 0x00608EC0 (memorycard), which a run had found already,
 0x0086A6C0 and 0x00872500 (select1), 0x00878320 (training_common), 0x007D1120 and
 0x00800010 (netlib). The first screen of LEAGUE's New Game stopped at 0x00872500,
-and calls 0x0086A6C0 too. The five are in discovered.txt since 2026-12-25, with
-their bytes from the overlays' images put in `build/port/runtime-code` as a run
-would leave them. Nothing translated before them changed, and LEAGUE opens.
+and calls 0x0086A6C0 too. With the five, LEAGUE opens.
 
 TRAINING showed a fourth kind (2026-12-25). An overlay's analysis also holds the executable,
 which calls the functions of every overlay that loads at the same address. So the calls meant
@@ -1261,8 +1278,7 @@ Then every code pointer, direct call and lui/addiu pair of the executable and of
 that can be in memory together was compared with the known starts, jump tables aside. Three
 more were missing, each called only from another overlay: 0x008B1080 in training_challenge
 (from training_common's 0x0086B0E8 and 0x00885E6C), 0x008B1080 and 0x008B2810 in mc_conv
-(from memorycard's 0x005DA5C8 and 0x005DA5D8). The five are in discovered.txt, and port.py
-now keeps two overlays' functions found at one address. https.ovl is the exception: 13,853 of
+(from memorycard's 0x005DA5C8 and 0x005DA5D8). The five are in found.csv. https.ovl is the exception: 13,853 of
 its instructions are in no function, with data among them. Only NETWORK uses it.
 
 Copying an emblem in Edit showed a fifth kind (2026-12-26): a jump into the middle of another
@@ -1270,7 +1286,7 @@ function. 0x00B30440 of edit.ovl is two instructions: it sets an argument and br
 0x00B30460, 16 bytes into the function after it. The game stopped there. The same happens where one of the false
 starts above cuts a loop in two, since the second half jumps back into the first. This time every
 constant target in the translated code was compared with the known starts. 99 had none, in 12
-overlays, and they are now in discovered.txt. lobby.ovl and https.ovl, which only NETWORK uses, still have 29 and 118.
+overlays, and they are now in found.csv. lobby.ovl and https.ovl, which only NETWORK uses, still have 29 and 118.
 
 Runs with random buttons (fixed seeds) from the pause menu, in a shoot-out, in the Master
 League, in TRAINING, in Edit and in OPTIONS found no other. All the runs together have called 19,153

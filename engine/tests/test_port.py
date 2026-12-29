@@ -106,8 +106,8 @@ class TestRuntimeCopies(unittest.TestCase):
         with open(os.path.join(root, "extracted", "GAME.ELF"), "wb") as handle:
             handle.write(overlay.combine(base, []))
         # addiu $v0, $zero, n; jr $ra; nop; nop
-        code = [struct.pack("<4I", 0x24020000 | n, 0x03E00008, 0, 0) for n in (1, 2, 3)]
-        for n, name in enumerate("abc"):
+        code = [struct.pack("<4I", 0x24020000 | n, 0x03E00008, 0, 0) for n in (1, 2, 3, 4)]
+        for n, name in enumerate("abcd"):                       # d's is past its known code
             directory = os.path.join(root, "overlays", name)
             os.makedirs(os.path.join(directory, "src", "lifted"))
             os.makedirs(os.path.join(directory, "build"))
@@ -118,10 +118,10 @@ class TestRuntimeCopies(unittest.TestCase):
             with open(os.path.join(directory, "game.json"), "w") as handle:
                 json.dump({"name": name, "overlay": {
                     "of": "../..", "image": "../../extracted/%s.bin" % name, "address": hex(at),
-                    "size": "0x10", "code": [[hex(at), hex(at + 16)]]}}, handle)
+                    "size": "0x10", "code": [[hex(at), hex(at if name == "d" else at + 16)]]}}, handle)
         with open(os.path.join(root, "game.json"), "w") as handle:
             json.dump({"name": "Base", "executable": "GAME.ELF", "layout": {"gp": "0x00100800"},
-                       "overlays": ["overlays/a", "overlays/b", "overlays/c"]}, handle)
+                       "overlays": ["overlays/" + name for name in "abcd"]}, handle)
         game, out = game_config.load(root), os.path.join(root, "out")
         os.makedirs(out)
         port.cache_runtime_copy_sections(game, [(code[0], at), (code[1], at), (code[0], at)])
@@ -130,6 +130,15 @@ class TestRuntimeCopies(unittest.TestCase):
         text = port.overlays_source(game, out, {(at, at)}, seen)
         for name, found in (("a", True), ("b", True), ("c", False)):     # no run saw c's
             self.assertEqual('overlay_%s::F_00100200' % name in text, found, name)
+        # Without a run, what config/found.csv lists for each: here c's and d's, and a copy the program makes.
+        os.makedirs(os.path.join(root, "config"))
+        with open(os.path.join(root, "config", "found.csv"), "w") as handle:
+            handle.write("module,address,source\nc,0x00100200,\nd,0x00100200,\n,0x80075000,0x00100300\n")
+        self.assertEqual(port.found_starts(game),
+                         {"c": {(at, at)}, "d": {(at, at)}, "": {(0x80075000, 0x100300)}})
+        text = port.overlays_source(game, out)
+        self.assertEqual(["overlay_%s::F_00100200" % name in text for name in "abcd"], [False, False, True, True])
+        self.assertIn('{"d", 0x00100200u, 0x00100204u, ', text)         # where the host looks for it
 
 
 class TestRunSettings(unittest.TestCase):

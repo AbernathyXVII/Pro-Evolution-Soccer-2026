@@ -6,6 +6,7 @@
 #include "ps2host/launcher.h"
 
 #include <cstdio>
+#include <filesystem>
 #include <vector>
 
 #include "ps2host/disc.h"
@@ -65,12 +66,12 @@ struct State {
 
 HWND Part(UINT id) { return GetDlgItem(g.window, int(id)); }
 
-/* The player's image, from Windows' own dialog; "" if they leave it.
+/* The player's image of `name`, from Windows' own dialog; "" if they leave it.
    shortcut: a path with letters outside Windows' code page can't be opened, as in the rest of the host, until the
    program's manifest asks for UTF-8 (activeCodePage). */
-std::string PickDisc() {
+std::string PickDisc(const std::string& name) {
     char file[MAX_PATH] = {};
-    const std::string title = "Choose your image of " + g.game.name;
+    const std::string title = "Choose your image of " + name;
     OPENFILENAMEA dialog = {};
     dialog.lStructSize = sizeof dialog;
     dialog.hwndOwner = g.window;
@@ -138,11 +139,15 @@ LRESULT CALLBACK LauncherProc(HWND window, UINT message, WPARAM w, LPARAM l) {
             UINT id = LOWORD(w);
             if (id == IDOK) id = UINT(GetDlgCtrlID(GetFocus()));           // Enter: the button the keyboard is on
             if (id == kChoose) {
-                const std::string disc = PickDisc();
+                const std::string disc = PickDisc(g.game.name);
                 if (!disc.empty()) g.disc = disc;
                 CheckDisc();
             } else if (id >= kOptions) {
-                PortOptions()[(id - kOptions) / kValuesPerOption].set(int((id - kOptions) % kValuesPerOption));
+                const UINT first = id - (id - kOptions) % kValuesPerOption;
+                const PortOption& option = PortOptions()[(id - kOptions) / kValuesPerOption];
+                option.set(int(id - first));
+                for (int i = 0; i < int(option.values.size()); ++i)         // (the port may not have taken it)
+                    SendMessageA(Part(first + UINT(i)), BM_SETCHECK, i == option.now() ? BST_CHECKED : BST_UNCHECKED, 0);
             } else if (id == IDCANCEL || (id == kPlay && g.problem.empty())) {
                 g.play = id == kPlay;
                 DestroyWindow(window);
@@ -174,6 +179,28 @@ std::string DiscProblem(Disc& disc, const GameDisc& game) {
 std::string DiscProblem(const std::string& path, const GameDisc& game) {
     Disc disc;
     return disc.Open(path) ? DiscProblem(disc, game) : "This file is gone, or it can't be opened.";
+}
+
+bool TakeFromDisc(const GameDisc& from, const std::vector<std::string>& files, const std::string& folder) {
+    std::string image, problem;
+    do {
+        image = PickDisc(from.name);
+        if (image.empty()) return false;
+        problem = DiscProblem(image, from);
+        if (!problem.empty()) MessageBoxA(g.window, problem.c_str(), from.title.c_str(), MB_OK | MB_ICONWARNING);
+    } while (!problem.empty());
+    const HCURSOR arrow = SetCursor(LoadCursor(nullptr, IDC_WAIT));
+    std::error_code error;
+    std::filesystem::create_directories(folder, error);
+    Disc disc;
+    bool copied = disc.Open(image);
+    for (const std::string& file : files)
+        copied = copied && disc.SaveFile(file, (std::filesystem::path(folder) / file).string());
+    SetCursor(arrow);
+    if (!copied)
+        MessageBoxA(g.window, ("Its files could not be copied to " + folder + ". Is the disk full?").c_str(),
+                    from.title.c_str(), MB_OK | MB_ICONWARNING);
+    return copied;
 }
 
 std::string Launcher(std::string disc, const GameDisc& game) {

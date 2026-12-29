@@ -34,6 +34,10 @@ ps2_add_port(pes5
     TRANSLATED ${CMAKE_CURRENT_LIST_DIR}/../src/lifted
     SOURCES ${CMAKE_CURRENT_LIST_DIR}/overrides.cpp)
 
+# https.ovl's 0x0091B4A0 keeps MSVC at /O2 on its file for over an hour, against
+# two seconds without. Only the network mode runs that code.
+set_source_files_properties(${PS2_GENERATED_DIR}/overlay_https_lifted_003.cpp PROPERTIES COMPILE_OPTIONS /Od)
+
 # A Windows save directory is mounted before PES starts.  Treat it as an
 # already connected, formatted card from its first query, rather than showing
 # the console-only "new memory card" setup screen.  The generic host keeps

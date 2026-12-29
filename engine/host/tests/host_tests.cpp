@@ -130,13 +130,15 @@ void DiscFindsFilesByPath() {
     u8* pvd = &image[16 * kSectorSize];
     pvd[0] = 1;
     std::memcpy(pvd + 1, "CD001", 5);
-    Record(image, 16 * kSectorSize + 156, 20, kSectorSize, 2, std::string(1, '\0'));
     u32 at = 20 * kSectorSize;
     Record(image, at, 20, kSectorSize, 2, std::string(1, '\0')); at += 34;
     Record(image, at, 20, kSectorSize, 2, std::string(1, '\1')); at += 34;
     Record(image, at, 21, 5, 0, "FILE.BIN;1"); at += image[at];
-    Record(image, at, 22, kSectorSize, 2, "DIR");
-    Record(image, 22 * kSectorSize, 23, 3, 0, "INNER.DAT;1");
+    Record(image, at, 22, kSectorSize, 2, "DIR"); at += image[at];
+    Record(image, 16 * kSectorSize + 156, 20, at - 20 * kSectorSize, 2, std::string(1, '\0'));  // only the bytes in use
+    Record(image, 22 * kSectorSize, 22, kSectorSize, 2, std::string(1, '\0'));
+    Record(image, 22 * kSectorSize + 34, 20, kSectorSize, 2, std::string(1, '\1'));
+    Record(image, 22 * kSectorSize + 68, 23, 3, 0, "INNER.DAT;1");
     std::memcpy(&image[21 * kSectorSize], "hello", 5);
     ps2host::Disc disc;
     disc.Use(image);
@@ -183,14 +185,29 @@ void DiscFindsFilesByPath() {
     disc.AddFile("FILE.BIN", long_one);
     disc.AddFile("dir/added.dat", {'n', 'e', 'w'});
     disc.AddFile("NEW/DEEP/MADE.BIN", {'m', 'a', 'd', 'e'});
+    disc.AddFile("TOP.BIN", {'t', 'o', 'p'});
     std::vector<u8> got;
     Check(disc.ReadFile("/FILE.BIN;1", &got) && got == long_one, "a file replaced, past a sector");
     Check(disc.ReadFile("/DIR/ADDED.DAT", &got) && got == std::vector<u8>{'n', 'e', 'w'}, "a file added");
     Check(disc.ReadFile("/dir/inner.dat", &got) && got.size() == 3, "the directory's own file still there");
     Check(disc.ReadFile("/new/deep/made.bin", &got) && got == std::vector<u8>{'m', 'a', 'd', 'e'},
           "a file in directories made for it");
+    Check(disc.ReadFile("/top.bin", &got) && got == std::vector<u8>{'t', 'o', 'p'}, "a file added to the root");
     Check(disc.Read(21, 1, sector) && std::memcmp(sector, "hello", 5) == 0, "the image's own sectors unchanged");
+    // The same with a file of the PC's, and a file of the disc's copied there.
+    const std::string from = (std::filesystem::temp_directory_path() / "ps2host_tests.from").string(), to = from + ".to";
+    std::FILE* written = std::fopen(from.c_str(), "wb");
+    std::fwrite(long_one.data(), 1, long_one.size(), written);
+    std::fclose(written);
+    Check(disc.AddFileFrom("DIR/FROM.BIN", from) && disc.ReadFile("/dir/from.bin", &got) && got == long_one,
+          "a file of the PC's laid over the disc");
+    Check(!disc.AddFileFrom("DIR/NONE.BIN", from + ".none") && !disc.Find("/dir/none.bin", &file), "one that is not there");
+    Check(disc.SaveFile("/dir/from.bin", to) && std::filesystem::file_size(to) == long_one.size() &&
+              !std::filesystem::exists(to + ".part") && !disc.SaveFile("/dir/none.bin", to + ".none"),
+          "a file of the disc's copied to the PC");
+    std::filesystem::remove(to);
     disc.Use(image);
+    std::filesystem::remove(from);              // (no longer open)
     Check(!disc.Find("/dir/added.dat", &file), "a new image has no overlay");
     Check(!disc.Find("/missing.bin", &file), "a new image has no fallback");
 }

@@ -22,7 +22,9 @@ such call it meets with its source (--discover), together with an EE RAM
 snapshot when the source was an AFS read buffer. This translates those at their
 run addresses and builds again, until a run finds nothing new. They are
 translated, not verified: nothing tests them against the interpreter, which
-never sees them run.
+never sees them run. What runs have found can be kept with the game, as
+addresses alone, in its config/found.csv (found_starts): a build from the disc
+then has it all without a run.
 
 Nothing from the disc is built into the port: the executable is loaded at run
 time, from the game's extracted/ directory.
@@ -48,6 +50,7 @@ took half an hour: a game's choice).
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
 import re
@@ -146,6 +149,21 @@ def needs_whole_check(own, others, address: int, size: int) -> bool:
                for low, other in others)
 
 
+def found_starts(game) -> dict:
+    """{overlay's directory name, "" for the executable: {(run address, source address)}}
+    from config/found.csv (module,address,source): the function starts that runs
+    found and the analysis does not. `source`, for code the program copies
+    elsewhere, is where it copies it from."""
+    path = game.path(os.path.join(os.path.dirname(game.status), "found.csv"))
+    found = {}
+    if os.path.exists(path):
+        with open(path, newline="", encoding="utf-8") as handle:
+            for row in csv.DictReader(handle):
+                run = int(row["address"], 16)
+                found.setdefault(row["module"], set()).add((run, int(row["source"], 16) if row["source"] else run))
+    return found
+
+
 def overlays_source(game, out: str, pairs=(), seen=None) -> str:
     """The overlays' dispatch tables (ps2host::OverlayEntry), and in `out` a source
     for each of their translated files - which stay where lift.py wrote them, in
@@ -158,11 +176,12 @@ def overlays_source(game, out: str, pairs=(), seen=None) -> str:
     translated from each overlay whose code covers it - the run cannot say
     which was loaded - and added to its table; the check bytes pick the one in
     memory. With `seen` ({address: [the bytes runs saw there]}), only from the
-    overlays whose code is among them. NOT VERIFIED, as the executable's found code.
+    overlays whose code is among them. So is what config/found.csv says is the
+    overlay's own. NOT VERIFIED, as the executable's found code.
     A function whose first 16 bytes another overlay has at its address too is
     checked whole."""
     lines = ['#include "ps2host/host.h"', ""]
-    entries, wrappers = [], set()
+    entries, wrappers, known = [], set(), found_starts(game)
     parts = [game_config.load(game.path(relative)) for relative in game.overlays]
     images = [own_image(part) for part in parts]
     for relative, part, own in zip(game.overlays, parts, images):
@@ -179,6 +198,8 @@ def overlays_source(game, out: str, pairs=(), seen=None) -> str:
                 and overlay.in_code(part.code_ranges, run)
                 and (seen is None or own[1][run - own[0]:run - own[0] + 16]
                      in [code[:16] for code in seen.get(run, ())])}
+        label = os.path.basename(os.path.normpath(part.directory))
+        mine |= {pair for pair in known.get(label, ()) if pair[0] not in lifted_here}
         found = discovered_functions(part, "", mine) if mine else {}
         if found:
             wrapper = "%s_discovered.cpp" % space
@@ -204,7 +225,6 @@ def overlays_source(game, out: str, pairs=(), seen=None) -> str:
         sizes = {f["addr"]: f["size"] for f in part.load_database()["functions"]}
         names = {a: v[0] for a, v in naming.load(
             part.path(os.path.join(os.path.dirname(part.status), "names.csv"))).items()}
-        label = os.path.basename(os.path.normpath(part.directory))
         lines.append("namespace %s {" % space)
         lines += ["void F_%08X(lifted::Context& c);" % a for a in addresses]
         lines += ["}", "", "static const ps2host::FunctionEntry k_%s[] = {" % space]
@@ -228,6 +248,7 @@ def overlays_source(game, out: str, pairs=(), seen=None) -> str:
             lines += ["};", ""]
         low = min(r[0] for r in part.code_ranges) if part.code_ranges else section.addr
         high = max(r[1] for r in part.code_ranges) if part.code_ranges else section.addr + len(image)
+        high = max([high] + [a + 4 for a in addresses])         # found.csv can have one where the known code ends
         entries.append('    {"%s", 0x%08Xu, 0x%08Xu, k_%s, %d, k_%s_checks, %s, %d},'
                        % (label, low, high, space, len(addresses), space,
                           "k_%s_whole" % space if whole else "nullptr", len(whole)))
@@ -637,7 +658,7 @@ def generate(game) -> str:
     out = game.path(os.path.join(game.build, "port", "generated"))
     os.makedirs(out, exist_ok=True)
     discovered_path = game.path(os.path.join(game.build, "port", "discovered.txt"))
-    pairs = discovered_pairs(discovered_path)
+    pairs = discovered_pairs(discovered_path) | found_starts(game).get("", set())
     observed = {run for run, _source in pairs}
     # Code found in an overlay's range is translated from each overlay that
     # covers it, and from the run's RAM for the game's own table as well: the
@@ -895,12 +916,20 @@ def build(game, generated: str, sse4: bool = False, pgo: str = "") -> str:
                      % (cmake, source, binary, ninja, generated.replace("\\", "/"), "OFF" if sse4 else "ON",
                         profile, lto, _build_jobs(), compilers))
         handle.write('"%s" --build "%s" -j %d || exit /b 1\n' % (cmake, binary, _build_jobs()))
-    result = subprocess.run(["cmd", "/c", script], capture_output=True, text=True)
-    if result.returncode:
-        errors = [line for line in (result.stdout + result.stderr).splitlines()
-                  if "error" in line.lower()]
-        raise SystemExit("port build failed:\n" + "\n".join(errors[:40] or
-                                                           (result.stdout + result.stderr)[-4000:].splitlines()))
+    # Its lines are kept for an error; Ninja's count, [12/900], is shown as it goes.
+    lines = []
+    with subprocess.Popen(["cmd", "/c", script], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          text=True, errors="replace") as process:
+        for line in process.stdout:
+            lines.append(line.rstrip())
+            count = re.match(r"\[(\d+)/(\d+)\]", line)
+            if count and sys.stdout.isatty():
+                print("\r  compiling: %s of %s " % count.groups(), end="", flush=True)
+    if sys.stdout.isatty():
+        print()
+    if process.returncode:
+        errors = [line for line in lines if "error" in line.lower()]
+        raise SystemExit("port build failed:\n" + "\n".join(errors[:40] or lines[-40:]))
     target = os.path.basename(os.path.normpath(game.directory))
     executable = os.path.join(binary, target + ".exe")
     if pgo == "generate":
@@ -909,7 +938,8 @@ def build(game, generated: str, sse4: bool = False, pgo: str = "") -> str:
         return executable
     tests = os.path.join(binary, "ps2host", "ps2host_tests.exe")
     result = subprocess.run([tests], capture_output=True, text=True)
-    print(result.stdout.strip())
+    said = result.stdout.strip()
+    print(said if result.returncode else said.splitlines()[-1])         # (one makes a fault on purpose, and it is told)
     if result.returncode:
         raise SystemExit("the host's own tests failed")
     if sse4:

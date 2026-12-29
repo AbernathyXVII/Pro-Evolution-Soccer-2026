@@ -35,3 +35,6 @@ venv/
 *.swp
 .DS_Store
 Thumbs.db
+
+# The game a player builds here from their own disc (build.bat): the game's code, never committed.
+/PES5/

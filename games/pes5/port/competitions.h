@@ -108,22 +108,50 @@ inline std::string PartName(int country, int part) {
     return part < 3 ? real[part] : std::string(real[2]) + " (" + real[1] + ")";     // the second division has none
 }
 
-struct Name { const char* real; u32 texts[4]; };
+struct Name { const char* real; u32 texts[4]; const char* italian = nullptr; };         // where Italian says it its own way
 constexpr Name kNames[] = {
     {"FA Cup", {0x660086}},                 {"Coupe de France", {0x660087}},
     {"DFB-Pokal", {0x660088}},              {"Coppa Italia", {0x660083}},
     {"KNVB Beker", {0x660085}},             {"Copa del Rey", {0x660084}},
-    {"World Cup", {0x660001, 0x0C004C}},    {"UEFA EURO", {0x660002, 0x0C004D}},
-    {"Africa Cup of Nations", {0x660003, 0x0C004E}},
+    {"World Cup", {0x660001, 0x0C004C}, "Coppa del Mondo"},
+    {"UEFA EURO", {0x660002, 0x0C004D}},
+    {"Africa Cup of Nations", {0x660003, 0x0C004E}, "Coppa d'Africa"},
     {u8"Copa Am\u00E9rica", {0x660004, 0x0C004F}},
-    {"Asian Cup", {0x660034, 0x660005, 0x0C0050}},
+    {"Asian Cup", {0x660034, 0x660005, 0x0C0050}, "Coppa d'Asia"},
     {"Champions League", {0x660046, 0x190075, 0x0C004A, 0x360009}},
     {"Europa League", {0x660045, 0x190076, 0x0C004B, 0x36000A}},
 };
 
-// In the sentences: the English ones by name, the longer first where one holds the other. The other languages' keep
-// their own words for the two European cups, which decline and take articles, under the association's real name.
+// In the sentences: the Italian and the English ones by name, the longer first where one holds the other. The Italian
+// names change gender, so with their articles. The other languages' keep their own words for the two European cups,
+// which decline and take articles, under the association's real name.
 constexpr std::pair<const char*, const char*> kPhrases[] = {
+    {"l'International Cup", "la Coppa del Mondo"},
+    {"Coppa Internazionale", "Coppa del Mondo"},
+    {"della Coppa Europea", "di UEFA EURO"},
+    {"Coppa Europea", "UEFA EURO"},
+    {"Coppa Africana", "Coppa d'Africa"},
+    {"Coppa d'America", u8"Copa Am\u00E9rica"},
+    {"Coppa Americana", u8"Copa Am\u00E9rica"},
+    {"Coppa Asia-Oceania", "Coppa d'Asia"},
+    {"Coppa Asiatica", "Coppa d'Asia"},
+    {"Coppa Master WEFA", "Coppa WEFA Masters"},                // the disc has both
+    {"la Coppa WEFA Masters sono organizzati", "l'Europa League sono organizzate"},
+    {"La Coppa WEFA Masters", "Europa League"},                 // a heading's
+    {"la Coppa WEFA Masters", "l'Europa League"},               // and della, alla, nella, sulla
+    {"Coppa WEFA Masters", "Europa League"},
+    {"la Coppa WEFA Master", "l'Europa League"},
+    {"Supercoppa WEFA", "Europa League"},
+    {"il \"Campionato WEFA\"", "la \"Champions League\""},
+    {"Il Campionato WEFA", "La Champions League"},
+    {"il Campionato WEFA", "la Champions League"},
+    {"ultimo Campionato WEFA", "ultima Champions League"},
+    {"l Campionato WEFA", "lla Champions League"},              // al, del, nel, sul
+    {"Campionato WEFA", "Champions League"},
+    {"Competizione WEFA", "Champions League"},
+    {"Competizione CM", "Champions League"},
+    {"nel Camp. WEFA", "nella UCL"},
+    {"Camp. WEFA", "UCL"},
     {"WEFA Championships", "Champions League"},
     {"WEFA championships", "Champions League"},
     {"WEFA Championship", "Champions League"},
@@ -143,6 +171,8 @@ constexpr std::pair<const char*, const char*> kPhrases[] = {
     {"Winning Eleven Football Association", "Union of European Football Associations"},
     {"WEFA", "UEFA"},
 };
+
+constexpr u32 kTextLanguage = 0x004EAA5Cu;          // the game's own number of it, 3 for Italian
 
 // What the disc's `text`, by its number, says under the real names. `asker` is the code that looks it up.
 inline std::string Real(u32 number, std::string text, u32 asker) {
@@ -165,7 +195,7 @@ inline std::string Real(u32 number, std::string text, u32 asker) {
     if (number - 0x660069u < u32(kCountries)) return kReal[number - 0x660069u][0];      // League's, in the same order
     for (const Name& name : kNames)
         for (u32 its : name.texts)
-            if (its && its == number) return name.real;
+            if (its && its == number) return name.italian && generated::ReadU32(kTextLanguage) == 3 ? name.italian : name.real;
     for (const auto& [made_up, real] : kPhrases)
         for (std::size_t at = 0; (at = text.find(made_up, at)) != std::string::npos; at += std::strlen(real))
             text.replace(at, std::strlen(made_up), real);

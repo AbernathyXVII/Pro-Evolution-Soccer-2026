@@ -12,6 +12,7 @@
 #define PS2HOST_DISC_H
 
 #include <cstdio>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -54,6 +55,8 @@ public:
     bool Find(const std::string& path, File* out);
     /* A whole file's bytes (a path as Find takes it); false if it is not there. */
     bool ReadFile(const std::string& path, std::vector<u8>* out);
+    /* Copies a file to the PC, however big. `to` is there only once it is whole. */
+    bool SaveFile(const std::string& path, const std::string& to);
     /* If `path` is absent, look up `fallback` instead.  The requested path
        always wins, so a port can accommodate a known variant of its disc
        without changing images that contain the original file. */
@@ -69,6 +72,9 @@ public:
        the image's end; the image itself is never written. Kept until the
        next Open. */
     void AddFile(const std::string& path, std::vector<u8> data);
+    /* The same with a file of the PC's, read as the game asks for it: for one
+       too big to hold in memory. False if it can't be opened. */
+    bool AddFileFrom(const std::string& path, const std::string& from);
     /* Called as a disc opens, before anything is read from it: a port's
        chance to AddFile (reading the disc's own files for them). */
     static void OnOpen(void (*hook)());
@@ -82,7 +88,10 @@ private:
         std::string path;
         std::vector<u8> data;
         u32 lsn = 0, sectors = 0;
+        std::shared_ptr<std::FILE> from;                // AddFileFrom's, in place of the data
+        u64 size = 0;
     };
+    Overlaid& Lay(const std::string& path);
     void ApplyFiles();
     bool PlaceFile(Overlaid& file);
     bool SectorAt(u32 lsn, u8* out);

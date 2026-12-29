@@ -35,6 +35,7 @@ faithfully.
 
 ```sh
 python engine/tools/lift.py --game games/<g> --structure --emit   # translate
+python engine/tools/lift.py --game games/<g> --emit --unchecked   # the same, not checked again: seconds
 python engine/tools/port.py --game games/<g>                      # build and run
 python engine/tools/port.py --game games/<g> run -- --trace       # log every call
 ```
@@ -112,7 +113,9 @@ image the first time and starts nothing without it. It takes only the disc
 game.json's `executable` comes from - by that file's name, and by its SHA-256
 where game.json has it as `executable_sha256` (`certutil -hashfile FILE
 SHA256`) - and shows the port's options marked `launcher` (`PortOption`,
-run.h: the language, say). The image is remembered in `pc_settings.ini` beside
+run.h: the language, say). An option there can ask for another disc and copy
+files from it (`TakeFromDisc`), for the port to lay over the game's own
+(`Disc::AddFileFrom`): another release's language. The image is remembered in `pc_settings.ini` beside
 the executable, and the game starts straight away after that, unless the
 panel's Launcher is "At every start". It runs on the GPU with its saves in
 `save/` there (or under that file's `save_directory`), in a window with sound
@@ -381,6 +384,11 @@ every call to an address with no translation whose bytes it finds in the
 executable (`--discover`), and `port.py` translates that code at the address it
 runs from and builds again, until a run finds nothing new. A call to a copy of a
 function already translated runs that translation directly.
+
+What the runs found stays in the game's `build/`, with the bytes it was found as. To build the port from the disc alone,
+list the addresses in `config/found.csv` (`module,address,source`: the overlay's directory name, or nothing for the
+executable; and for a copy, where its code comes from). port.py then translates them from the disc's own files. Games'
+code never goes in the list, so it can be published.
 
 These translations are not verified - the interpreter never runs them - and the
 generated source says so.

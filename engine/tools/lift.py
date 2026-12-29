@@ -5,6 +5,7 @@
     python engine/tools/lift.py --emit           # also write the verified ones out
     python engine/tools/lift.py --limit 500      # the first 500 functions only
     python engine/tools/lift.py --no-cache       # verify everything afresh
+    python engine/tools/lift.py --emit --unchecked   # only translate: seconds, not hours
 
 Lifting (engine/ps2decomp/lift.py) is the mechanical tier under derivation:
 every instruction becomes a statement over an explicit register context. Each
@@ -111,35 +112,61 @@ def hand_translated(directory: str, prefix: str) -> set:
 
 
 def write_chunks(lifted: dict, directory: str, prefix: str, unverified=None,
-                 names=None) -> list:
+                 names=None, checked=True) -> list:
     """Write functions in files of CHUNK. A function in `unverified` is preceded by
-    why it could not be checked; a named one by its name."""
+    why it could not be checked; a named one by its name. A file that would not
+    change is left alone, so that a build need not compile it again."""
     unverified, names = unverified or {}, names or {}
     os.makedirs(directory, exist_ok=True)
-    for stale in os.listdir(directory):
-        if stale.startswith(prefix) and stale.endswith(".cpp"):
-            _remove(os.path.join(directory, stale))
     paths = []
     for index, group in enumerate(_groups(sorted(lifted), lifted)):
         path = os.path.join(directory, "%s_%03d.cpp" % (prefix, index))
-        with open(path, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write("/* Lifted from the original machine code by engine/tools/lift.py:\n"
-                         " * one statement per instruction. Every function was checked\n"
-                         " * against the original - registers and memory - unless marked\n"
-                         " * NOT VERIFIED. Generated - do not edit. */\n\n")
-            handle.write('#include "ps2rt/lifted.h"\n\n')
-            handle.write("using namespace generated;\nusing namespace lifted;\n\n")
-            for address in group:
-                if address in names:
-                    handle.write("/* %s (%s) */\n" % names[address])
-                if address in unverified:
-                    handle.write("/* NOT VERIFIED: %s */\n" % unverified[address])
-                # Runs of COP2 macro instructions: the VU's rounding set once each.
-                text = "\n".join(lift.macro_runs(lifted[address].split("\n")))
-                handle.write(_annotated(text, names))
-                handle.write("\n")
+        parts = ["/* Lifted from the original machine code by engine/tools/lift.py:\n"
+                 " * one statement per instruction. "
+                 + ("Every function was checked\n"
+                    " * against the original - registers and memory - unless marked\n"
+                    " * NOT VERIFIED." if checked else
+                    "NOT VERIFIED here (--unchecked).\n"
+                    " *") + " Generated - do not edit. */\n\n",
+                 '#include "ps2rt/lifted.h"\n\n',
+                 "using namespace generated;\nusing namespace lifted;\n\n"]
+        for address in group:
+            if address in names:
+                parts.append("/* %s (%s) */\n" % names[address])
+            if address in unverified:
+                parts.append("/* NOT VERIFIED: %s */\n" % unverified[address])
+            # Runs of COP2 macro instructions: the VU's rounding set once each.
+            text = "\n".join(lift.macro_runs(lifted[address].split("\n")))
+            parts += [_annotated(text, names), "\n"]
+        _write_if_changed(path, "".join(parts))
         paths.append(path)
+    for stale in os.listdir(directory):
+        if stale.startswith(prefix) and stale.endswith(".cpp") and os.path.join(directory, stale) not in paths:
+            _remove(os.path.join(directory, stale))
     return paths
+
+
+def _write_if_changed(path: str, text: str) -> None:
+    if os.path.exists(path):
+        with open(path, encoding="utf-8", newline="") as handle:
+            if handle.read() == text:
+                return
+        _remove(path)
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+
+
+def emit(game, chosen: dict, unverified: dict, names: dict, checked=True) -> None:
+    """Write the translations to the game's src/lifted."""
+    out = game.path(os.path.join(os.path.dirname(game.generated), "lifted"))
+    # A function the game's other sources there translate by hand is theirs:
+    # lifted as well, it would be defined twice.
+    hand = hand_translated(out, "lifted")
+    chosen = {a: t for a, t in chosen.items() if a not in hand}
+    unverified = {a: r for a, r in unverified.items() if a not in hand}
+    paths = write_chunks(chosen, out, "lifted", unverified, names, checked)
+    print("wrote %d files to %s (%d functions, %d not verified)"
+          % (len(paths), out, len(chosen), len(unverified) if checked else len(chosen)))
 
 
 def build(lifted: dict, work: str):
@@ -464,6 +491,9 @@ def main(argv=None) -> int:
     parser.add_argument("--no-cache", action="store_true",
                         help="verify every function afresh instead of reusing the verdicts "
                              "of unchanged ones (the remembered verdicts are refreshed)")
+    parser.add_argument("--unchecked", action="store_true",
+                        help="translate and nothing else: for a build from a disc whose "
+                             "translation was checked before")
     args = parser.parse_args(argv)
 
     game = game_config.from_args(args)
@@ -473,7 +503,6 @@ def main(argv=None) -> int:
     image = elf.section_data(section)
     lift.use_sections(_other_sections(elf, section))
     lift.use_function_starts(f["addr"] for f in database["functions"])
-    machine = Machine.from_elf(elf)
     # Every function, including those with no return of their own - thunks that
     # end in a jump: a port reaches them like any other, and the original runs to
     # its caller's return through them, so they verify like any other.
@@ -482,7 +511,16 @@ def main(argv=None) -> int:
         functions = [f for f in functions if f["addr"] in set(args.only)]
     if args.limit:
         functions = functions[:args.limit]
+    from ps2decomp import naming
+    names = naming.load(game.path(os.path.join(os.path.dirname(game.status), "names.csv")))
     started = time.time()
+    if args.unchecked:
+        lifted, refused = lift_all(functions, image, section.addr)
+        print("lifted %d of %d functions in %.0fs" % (len(lifted), len(functions), time.time() - started))
+        if args.emit:
+            emit(game, lifted, {}, names, checked=False)
+        return 0
+    machine = Machine.from_elf(elf)
     seeds = testplan.prepare_test_memory(machine, database, image, section.addr, functions,
                                        verbose=True)
 
@@ -543,18 +581,8 @@ def main(argv=None) -> int:
     if args.structure and unverified:
         chosen.update(structure_unverified({a: lifted[a] for a in unverified}, by_address, image,
                                            section.addr, game, strings, cache))
-    from ps2decomp import naming
-    names = naming.load(game.path(os.path.join(os.path.dirname(game.status), "names.csv")))
     if args.emit:
-        out = game.path(os.path.join(os.path.dirname(game.generated), "lifted"))
-        # A function the game's other sources there translate by hand is theirs:
-        # lifted as well, it would be defined twice.
-        hand = hand_translated(out, "lifted")
-        chosen = {a: t for a, t in chosen.items() if a not in hand}
-        unverified = {a: r for a, r in unverified.items() if a not in hand}
-        paths = write_chunks(chosen, out, "lifted", unverified, names)
-        print("wrote %d files to %s (%d functions, %d not verified)"
-              % (len(paths), out, len(chosen), len(unverified)))
+        emit(game, chosen, unverified, names)
     if args.csv:
         update_status(game.path(game.status), verified, outcomes, names, unverified)
     print("  elapsed %.0fs" % (time.time() - started))

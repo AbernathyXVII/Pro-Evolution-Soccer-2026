@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <string>
 
 namespace ps2host {
@@ -260,6 +261,28 @@ bool Disc::ReadFile(const std::string& path, std::vector<u8>* out) {
     return true;
 }
 
+bool Disc::SaveFile(const std::string& path, const std::string& to) {
+    File file;
+    if (!Find(path, &file)) return false;
+    const std::string part = to + ".part";
+    std::FILE* out = std::fopen(part.c_str(), "wb");
+    if (!out) return false;
+    std::vector<u8> bytes(512 * kSectorSize);
+    bool whole = true;
+    for (u32 done = 0; whole && done < file.size;) {
+        const u32 n = std::min(u32(bytes.size()), file.size - done);
+        whole = Read(file.lsn + done / kSectorSize, (n + kSectorSize - 1) / kSectorSize, bytes.data()) &&
+                std::fwrite(bytes.data(), 1, n, out) == n;
+        done += n;
+    }
+    whole = std::fclose(out) == 0 && whole;
+    std::error_code error;
+    if (whole) std::filesystem::rename(part, to, error);
+    if (whole && !error) return true;
+    std::filesystem::remove(part, error);
+    return false;
+}
+
 void Disc::AddFallback(const std::string& path, const std::string& fallback) {
     fallbacks_.push_back({path, fallback});
 }
@@ -316,14 +339,32 @@ std::vector<u8> Record(const std::string& name, u32 lsn, u32 size, bool director
 
 }  // namespace
 
-void Disc::AddFile(const std::string& path, std::vector<u8> data) {
+// The overlay's file of that path, empty: a new one, or the one there was.
+Disc::Overlaid& Disc::Lay(const std::string& path) {
     std::string key = path;
     for (char& ch : key) if (ch == '\\') ch = '/';
     key = Upper(key);
     auto same = std::find_if(files_.begin(), files_.end(), [&](const Overlaid& f) { return f.path == key; });
-    if (same != files_.end()) same->data = std::move(data);
-    else files_.push_back(Overlaid{key, std::move(data)});
+    if (same == files_.end()) same = files_.insert(files_.end(), Overlaid{});
+    *same = Overlaid{key};
+    return *same;
+}
+
+void Disc::AddFile(const std::string& path, std::vector<u8> data) {
+    Overlaid& file = Lay(path);
+    file.size = data.size();
+    file.data = std::move(data);
     if (IsOpen() && !opening_) ApplyFiles();
+}
+
+bool Disc::AddFileFrom(const std::string& path, const std::string& from) {
+    const std::shared_ptr<std::FILE> opened(std::fopen(from.c_str(), "rb"), [](std::FILE* f) { if (f) std::fclose(f); });
+    if (!opened || _fseeki64(opened.get(), 0, SEEK_END) != 0) return false;
+    Overlaid& file = Lay(path);
+    file.size = u64(_ftelli64(opened.get()));
+    file.from = opened;
+    if (IsOpen() && !opening_) ApplyFiles();
+    return true;
 }
 
 bool Disc::SectorAt(u32 lsn, u8* out) {
@@ -335,9 +376,11 @@ bool Disc::SectorAt(u32 lsn, u8* out) {
     for (const Overlaid& f : files_)
         if (f.sectors && lsn >= f.lsn && lsn < f.lsn + f.sectors) {
             std::memset(out, 0, kSectorSize);
-            const std::size_t from = std::size_t(lsn - f.lsn) * kSectorSize;
-            if (from < f.data.size())
-                std::memcpy(out, f.data.data() + from, std::min<std::size_t>(kSectorSize, f.data.size() - from));
+            const u64 at = u64(lsn - f.lsn) * kSectorSize;
+            const std::size_t bytes = at < f.size ? std::size_t(std::min<u64>(kSectorSize, f.size - at)) : 0;
+            if (f.from)
+                return _fseeki64(f.from.get(), s64(at), SEEK_SET) == 0 && std::fread(out, 1, bytes, f.from.get()) == bytes;
+            if (bytes) std::memcpy(out, f.data.data() + at, bytes);
             return true;
         }
     return false;
@@ -372,7 +415,7 @@ bool Disc::PlaceFile(Overlaid& file) {
         if (end > at) parts.push_back(file.path.substr(at, end - at));
         at = end + 1;
     }
-    if (parts.empty() || file.data.size() > 0xFFFFFFFFull) return false;
+    if (parts.empty() || file.size > 0xFFFFFFFFull) return false;
     // A directory, and where its own record is: (sector, offset) - the
     // root's in the volume descriptor.
     struct Dir {
@@ -411,22 +454,23 @@ bool Disc::PlaceFile(Overlaid& file) {
         while (used < kSectorSize && tail[used] != 0) used += tail[used];
         if (used + record.size() <= kSectorSize) {
             std::memcpy(tail + used, record.data(), record.size());
-            return;
+            d.size = sectors * kSectorSize;             // (a disc may count only the bytes in use)
+        } else {
+            const u32 moved = next_virtual_;
+            next_virtual_ += sectors + 1;
+            for (u32 s = 0; s < sectors; ++s) {
+                std::vector<u8> copy(kSectorSize);
+                Read(d.lsn + s, 1, copy.data());
+                std::memcpy(Patch(moved + s), copy.data(), kSectorSize);
+            }
+            u8* fresh = Patch(moved + sectors);
+            std::memset(fresh, 0, kSectorSize);
+            std::memcpy(fresh, record.data(), record.size());
+            d.lsn = moved;
+            d.size = (sectors + 1) * kSectorSize;
         }
-        const u32 moved = next_virtual_;
-        next_virtual_ += sectors + 1;
-        for (u32 s = 0; s < sectors; ++s) {
-            std::vector<u8> copy(kSectorSize);
-            Read(d.lsn + s, 1, copy.data());
-            std::memcpy(Patch(moved + s), copy.data(), kSectorSize);
-        }
-        u8* fresh = Patch(moved + sectors);
-        std::memset(fresh, 0, kSectorSize);
-        std::memcpy(fresh, record.data(), record.size());
-        d.lsn = moved;
-        d.size = (sectors + 1) * kSectorSize;
         // Its own "." record, and its record in its parent (or the volume's).
-        u8* self = Patch(moved);
+        u8* self = Patch(d.lsn);
         PutBoth32(self + 2, d.lsn);
         PutBoth32(self + 10, d.size);
         u8* parent = Patch(d.record_lsn);
@@ -454,7 +498,7 @@ bool Disc::PlaceFile(Overlaid& file) {
         dir = Dir{made, kSectorSize, at_lsn, at};
     }
     // The file's data past the image's end.
-    const u32 size = u32(file.data.size());
+    const u32 size = u32(file.size);
     file.lsn = next_virtual_;
     file.sectors = std::max<u32>(1, (size + kSectorSize - 1) / kSectorSize);
     next_virtual_ += file.sectors;

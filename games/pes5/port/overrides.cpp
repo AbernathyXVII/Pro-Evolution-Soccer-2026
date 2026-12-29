@@ -21,6 +21,7 @@
 #include "ps2host/bindings.h"
 #include "ps2host/host.h"
 #include "ps2host/iop_vm.h"
+#include "ps2host/launcher.h"
 #include "ps2host/mc2.h"
 #include "ps2host/memory.h"
 #include "ps2host/run.h"
@@ -29,10 +30,13 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <iterator>
 
 void F_001356B0(lifted::Context& c);
+void F_001CD6C0(lifted::Context& c);        // sets a language: $a0 0 the commentary's, 1 the texts', $a1 its number
 void F_0026C620(lifted::Context& c);
+namespace overlay_bootset { void F_008B1D30(lifted::Context& c); }      // the languages' menu, as it opens
 
 namespace {
 
@@ -49,6 +53,15 @@ void DIntr(lifted::Context& c) { c.r[2] = 1; }
 // false; this deliberately does not attempt to emulate interrupt-handler CP0
 // state yet.
 void NotInterruptContext(lifted::Context& c) { c.r[2] = 0; }
+
+// The PS2 kernel's tiny interrupt-handler installer.  Its ERET returns to the
+// caller through ErrorEPC after placing a handler address in an EE register.
+// At native level that exceptional return is simply this function returning.
+void InstallInterruptHandler(lifted::Context& c) {
+    c.r[3] = 0;                    // Status & 0x10000 on the host
+    c.r[2] = 4;                    // the Status value written by the original
+    generated::Write32(u32(c.r[4]), u32(c.r[5]));
+}
 
 // PES 5 places 0xFE in its deferred-event queue after the title/card setup.
 // The queue normally stores callback addresses, but this value is a sentinel:
@@ -69,13 +82,28 @@ void SaveFrontendResetFlag(lifted::Context& c) {
     generated::Write32(u32(c.r[28]) + 0xFFFFAB94u, 0);
 }
 
-// This disc variant lacks the Italian archives that its executable requests.
-// The fallback is used only when those names really are absent; a complete
-// Italian image retains its original data.  English is the available text and
-// speech set with the closest intended behaviour.
-void Pes5DiscFallbacks() {
-    ps2host::GuestDisc().AddFallback("\\I_SOUND.AFS;1", "\\E_SOUND.AFS;1");
-    ps2host::GuestDisc().AddFallback("\\I_TEXT.AFS;1", "\\E_TEXT.AFS;1");
+// The game knows five languages, and this disc has the texts and the commentary of four: the Italian ones are on the
+// Italian release's own.  The launcher copies them from the player's image of it into the folder of their saves, and
+// here they are laid over the disc.  Without them its executable, which opens all five at its start, gets the English.
+constexpr const char* kItalianFiles[] = {"I_TEXT.AFS", "I_SOUND.AFS"};
+const ps2host::GameDisc kItalianDisc = {
+    "Pro Evolution Soccer 5", "the Italian Pro Evolution Soccer 5 (SLES-53545)", "SLES_535.45",
+    "e7ec4619c229ece6db933fce8d8b7c6fe33fdd6b4511e347b63e37f2db39c3b8"};
+
+std::filesystem::path SavesFolder() { return std::filesystem::path(ps2host::SettingsPath()).parent_path(); }
+
+bool HasItalian() {
+    for (const char* file : kItalianFiles)
+        if (!std::filesystem::exists(SavesFolder() / file)) return false;
+    return true;
+}
+
+void ItalianFiles() {
+    ps2host::Disc& disc = ps2host::GuestDisc();
+    disc.AddFallback("\\I_SOUND.AFS;1", "\\E_SOUND.AFS;1");
+    disc.AddFallback("\\I_TEXT.AFS;1", "\\E_TEXT.AFS;1");
+    if (HasItalian())
+        for (const char* file : kItalianFiles) disc.AddFileFrom(file, (SavesFolder() / file).string());
 }
 
 // Slot 2's memory card, player 2's for Memorial Match and the one Edit copies
@@ -100,25 +128,49 @@ void ControllerGone(lifted::Context& c) {
  * its side effects stay the same.  Its screen is the first reliable input
  * state; it is detected in guest RAM rather than inferred from a frame
  * number. */
-constexpr const char* kLanguages[] = {"english", "french", "german", "spanish"};
+constexpr const char* kLanguages[] = {"english", "french", "german", "italian", "spanish"};      // the game's numbers
+constexpr int kItalian = 3;
 constexpr u32 kLanguageControl = 0x01E099F8u;
 constexpr u32 kLanguageText = 0x01E09A60u;
 
 int StartupLanguage() {
     const std::string value = ps2host::Setting("pes5.language", kLanguages[0]);
     for (int i = 0; i < int(std::size(kLanguages)); ++i)
-        if (value == kLanguages[i]) return i;
+        if (value == kLanguages[i] && (i != kItalian || HasItalian())) return i;
     return 0;
 }
 
 void SetStartupLanguage(int index) {
-    if (index >= 0 && index < int(std::size(kLanguages)))
-        ps2host::SetSetting("pes5.language", kLanguages[index]);
+    if (index < 0 || index >= int(std::size(kLanguages))) return;
+    if (index == kItalian && !HasItalian()) {
+        if (ps2host::GuestDisc().IsOpen())          // in the game's panel, no place to ask for a disc: the one after it
+            index = StartupLanguage() < kItalian ? kItalian + 1 : kItalian - 1;
+        else if (!ps2host::TakeFromDisc(kItalianDisc, {std::begin(kItalianFiles), std::end(kItalianFiles)},
+                                        SavesFolder().string()))
+            return;
+    }
+    ps2host::SetSetting("pes5.language", kLanguages[index]);
 }
 
 int StartupPrompts() { return ps2host::SettingOn("pes5.auto_startup_prompts", true) ? 0 : 1; }
 
 void SetStartupPrompts(int index) { ps2host::SetSettingOn("pes5.auto_startup_prompts", index == 0); }
+
+// The game's own menu of the languages, at its start and in OPTIONS, has four rows and no Italian.  Chosen in the
+// launcher, Italian has English's, the first: what the menu does with it, from the archives on, is the game's.
+void LanguageMenu(lifted::Context& c) {
+    if (StartupLanguage() == kItalian)
+        for (u32 first : {0x008B4EE0u, 0x008B4EF0u, 0x008B4F00u}) generated::Write32(first, kItalian);
+    overlay_bootset::F_008B1D30(c);
+}
+
+// An option file brings back the commentary's language it was saved with.  Italian comes and goes with the launcher's
+// choice alone: no file saved before it takes it away, and none saved with it brings it to another language's game.
+void SetLanguage(lifted::Context& c) {
+    const bool loaded = u32(c.r[31]) == 0x005FA180u;            // memorycard.ovl's
+    if (loaded && (StartupLanguage() == kItalian || u32(c.r[5]) == kItalian)) return;
+    F_001CD6C0(c);
+}
 
 // Plays a film to its end. It is shown over a picture that stays black.
 bool g_film = false;
@@ -165,17 +217,18 @@ std::uint16_t StartupPad() {
         stage_frame = frame;
     }
     if (stage == Stage::SelectLanguage) {
-        const int language = StartupLanguage();
+        constexpr int rows[] = {0, 1, 2, 0, 3};             // LanguageMenu's
+        const int row = rows[StartupLanguage()];
         const std::uint64_t elapsed = frame - stage_frame;
         // The archive's title object appears while its fade-in still owns pad
         // input.  Let the complete language menu settle before pressing it.
         constexpr std::uint64_t kLanguageReadyFrames = 300;
-        for (int n = 0; n < language; ++n) {
+        for (int n = 0; n < row; ++n) {
             const std::uint64_t first = kLanguageReadyFrames + std::uint64_t(n) * 12;
             if (elapsed >= first && elapsed <= first + 5)
                 return ps2host::bindings::Bit(ps2host::bindings::kDown);
         }
-        const std::uint64_t confirm = kLanguageReadyFrames + 15 + std::uint64_t(language) * 12;
+        const std::uint64_t confirm = kLanguageReadyFrames + 15 + std::uint64_t(row) * 12;
         if (elapsed >= confirm && elapsed <= confirm + 10)
             return ps2host::bindings::Bit(ps2host::bindings::kCross);
         // From here on the pad is the player's.
@@ -188,7 +241,7 @@ std::uint16_t StartupPad() {
 
 void RegisterGameOverrides() {
     ps2host::Disc::OnOpen([] {
-        Pes5DiscFallbacks();
+        ItalianFiles();
         Pes5SecondCard();               // the command line has given slot 1's by now
     });
     // PES puts these original IRXs in IOP memory and loads them through
@@ -207,7 +260,7 @@ void RegisterGameOverrides() {
         {"PES 5", "Opening prompts", "Automatically select the startup language.",
          {"AUTO-SELECT", "SHOW"}, StartupPrompts, SetStartupPrompts},
         {"PES 5", "Language", "The language selected when PES 5 starts.",
-         {"ENGLISH", "FRENCH", "GERMAN", "SPANISH"}, StartupLanguage, SetStartupLanguage, true},
+         {"ENGLISH", "FRENCH", "GERMAN", "ITALIAN", "SPANISH"}, StartupLanguage, SetStartupLanguage, true},
     });
     ps2host::SetFastLoadingDefault(true);       // every scripted run has read the disc this fast
     // The GPU's whole shader with each blend PES 5 draws with (gpu_pipelines.txt after every mode): made from the
@@ -217,11 +270,14 @@ void RegisterGameOverrides() {
     ps2host::SetPadHook(StartupPad);
     ps2host::Override(0x0010F460u, DIntr, "DIntr: interrupts enabled before the critical section");
     ps2host::Override(0x00105E70u, NotInterruptContext, "kernel: normal thread, not interrupt context");
+    ps2host::Override(0x0010FCD0u, InstallInterruptHandler, "kernel: an interrupt handler's address, without its ERET");
     ps2host::Override(0x000000FEu, DeferredEventSentinel,
                       "PES 5 deferred-event sentinel: no guest callback");
     ps2host::Override(0x00603D40u, SaveFrontendResetFlag,
                       "PES 5 save frontend: reset state flag");
     ps2host::Override(0x0026C620u, ControllerGone, "PES 5: the pause for a controller gone is player 1's");
+    ps2host::Override(0x001CD6C0u, SetLanguage, "PES 5: an option file has no say in Italian");
+    ps2host::OverrideInOverlay("bootset", 0x008B1D30u, LanguageMenu, "PES 5: Italian in the menu of the languages");
     ps2host::Override(0x001CD700u, frame_rate::SetVideoMode, "PES 5: 60 steps a second from the start");
     ps2host::OverrideInOverlay("bootset", 0x008B3310u, frame_rate::VideoModeQuestion, "PES 5: 50 or 60 Hz, not asked");
     ps2host::Override(0x001207E0u, frame_rate::Draw, "PES 5: at 120, a picture between two steps");
