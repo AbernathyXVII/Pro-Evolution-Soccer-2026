@@ -164,8 +164,21 @@ skips the user name. The match then has the match time (5 minutes) and the camer
 its default: the game does not put it in the file.
 
 On the PC the card is a folder of plain files: `save/` beside the executable,
-unless `save_directory` in pc_settings.ini names another place. The card in slot 2 is
-`save2/` beside it (see "Two players, two cards").
+unless `save_directory` in pc_settings.ini names another place. Every save is in it:
+the option file (with the edits and the settings), Master League, League, Cup, training,
+replays and formations, each in a folder of its own, `BESLES-53544PES5` and its place in
+the game's list (000 is No.1, 010 No.2). Slot 2's are there too, in `slot2/` (see "Two
+players, two cards").
+
+The formations' save is in the set-up menu before a match, under "Stock": a formation in use goes
+to one of ten places there, and the first icon under "Data management" saves the ten, the second
+loads them. Seen on both cards, loaded after a new start.
+
+A card holds 8 MB, and the game refuses a save past them ("Insufficient space for save"): after 19
+replays, though its list has 35 places. A folder does not fill up, so the space left goes down as a
+card's but never under 2,000 KB, more than any save takes (the largest, the option file: 1,281). Seen
+with 34 saves beside the option file, 12,700 KB: the last place took its save, where the game refused it
+until 2026-12-29.
 
 ## Intro movie
 
@@ -839,8 +852,8 @@ that is right. Here it would be always player 2, the seat left empty, and nobody
 `ControllerGone` (overrides.cpp, 0x0026C620) makes that pause player 1's.
 In the formation before a match the game waits for both, so there a second controller has to come back.
 
-The card in slot 2 is `save2/`, made empty beside `save/` at the first start. A friend's `save/`
-goes there under that name.
+The card in slot 2 is `save/slot2/`, made empty at the first start: a friend's `save/` goes there
+under that name. Until 2026-12-29 it was `save2/`, beside `save/`: one still there is moved.
 
 Seen with two scripted controllers (`--press pad2:BUTTON@FRAME`), each choosing a team, a strip and
 a formation:

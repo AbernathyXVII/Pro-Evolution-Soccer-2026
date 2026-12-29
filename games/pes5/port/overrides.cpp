@@ -107,11 +107,15 @@ void ItalianFiles() {
 }
 
 // Slot 2's memory card, player 2's for Memorial Match and the one Edit copies
-// from: the folder beside slot 1's, "save2" beside "save".
+// from: "slot2" in slot 1's folder, so that "save" has every save.  Until
+// 2026-12-29 it was "save2", beside it: one still there moves.
 void Pes5SecondCard() {
     namespace mc2 = ps2host::mc2;
-    if (mc2::CardDirectory(1).empty() && !mc2::CardDirectory(0).empty())
-        mc2::SetCardDirectory(mc2::CardDirectory(0) + "2", 1);
+    if (!mc2::CardDirectory(1).empty() || mc2::CardDirectory(0).empty()) return;
+    const std::string first = mc2::CardDirectory(0), second = first + "/slot2";
+    std::error_code none;                       // no "save2", or a "slot2" already: both stay as they are
+    std::filesystem::rename(std::filesystem::u8path(first + "2"), std::filesystem::u8path(second), none);
+    mc2::SetCardDirectory(second, 1);
 }
 
 // The game pauses a match for the player whose controller is gone ($a0), and

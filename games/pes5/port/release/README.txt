@@ -52,7 +52,8 @@ Files beside the executable
 ---------------------------
 
   pc_settings.ini   your settings, and where your disc image is
-  save\             the game's saves
+  save\             every save: options, competitions, replays, formations...
+                    ("slot2" in it is the memory card in slot 2)
   I_*.AFS           optional: the Italian texts and commentary, from their disc
   emblems.bin       optional: the clubs' own crests, made from your pictures with
                     games/pes5/tools/emblems.py in the source

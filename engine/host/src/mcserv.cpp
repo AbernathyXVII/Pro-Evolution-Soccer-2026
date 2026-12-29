@@ -67,6 +67,7 @@ namespace fs = std::filesystem;
 
 constexpr s32 kNoCard = -10, kNoEntry = -4, kRefused = -5, kTooMany = -7;
 constexpr u32 kCardKb = 8000;
+constexpr u32 kRoomKb = 2000;       // never less: a folder does not fill up, and this holds any one save
 
 struct Open {
     fs::path path;
@@ -183,12 +184,17 @@ void PutEntry(u32 address, const fs::path& path, const std::string& name) {
     for (u32 i = 0; i < 64; ++i) m.Write(address + i, entry[i], 1);
 }
 
-u32 UsedKb(u32 port) {
+// Slot 2's folder may be in slot 1's: it is nothing of that card's.
+bool OnCard(u32 port, const fs::path& path) { return path != fs::u8path(mc2::CardDirectory(port ^ 1)); }
+
+u32 FreeKb(u32 port) {
     std::error_code error;
-    u64 bytes = 0;
-    for (const auto& e : fs::recursive_directory_iterator(fs::u8path(mc2::CardDirectory(port)), error))
-        if (e.is_regular_file(error)) bytes += (e.file_size(error) + 1023) / 1024 * 1024;
-    return u32(bytes / 1024);
+    u64 used = 0;
+    for (fs::recursive_directory_iterator e(fs::u8path(mc2::CardDirectory(port)), error), end; e != end; e.increment(error)) {
+        if (!OnCard(port, e->path())) e.disable_recursion_pending();
+        else if (e->is_regular_file(error)) used += (e->file_size(error) + 1023) / 1024;
+    }
+    return used + kRoomKb < kCardKb ? kCardKb - u32(used) : kRoomKb;
 }
 
 std::vector<u8> Server(u32 procedure, const std::vector<u8>& data) {
@@ -214,7 +220,7 @@ std::vector<u8> Server(u32 procedure, const std::vector<u8>& data) {
             if (error) return Result(kRefused);
             if (info) {
                 m.Write(info + 0, present ? 2 : 0, 4);                     // a PS2 card
-                m.Write(info + 4, present ? kCardKb - std::min(kCardKb, UsedKb(port)) : 0, 4);
+                m.Write(info + 4, present ? FreeKb(port) : 0, 4);
                 m.Write(info + 0x90, present ? 1 : 0, 4);                  // formatted
             }
             if (!present) return Result(kNoCard);
@@ -367,7 +373,7 @@ std::vector<u8> Server(u32 procedure, const std::vector<u8>& data) {
                     if (Matches(pattern.c_str(), "..")) card.listing.push_back(path / "..");
                 }
                 for (const auto& e : fs::directory_iterator(path, error))
-                    if (Matches(pattern.c_str(), e.path().filename().u8string().c_str()))
+                    if (OnCard(port, e.path()) && Matches(pattern.c_str(), e.path().filename().u8string().c_str()))
                         card.listing.push_back(e.path());
             }
             s32 count = 0;
@@ -394,10 +400,7 @@ std::vector<u8> Server(u32 procedure, const std::vector<u8>& data) {
             fs::path path;
             if (!HostPath(port, PathAt(data, 0x14), &path) || !fs::is_directory(path, error)) return Result(kNoEntry);
             u32 entries = 2;                                    // "." and ".."
-            for (const auto& e : fs::directory_iterator(path, error)) {
-                (void)e;
-                ++entries;
-            }
+            for (const auto& e : fs::directory_iterator(path, error)) entries += OnCard(port, e.path());
             return Result(error ? kRefused : s32(entries & 1));
         }
         default: {

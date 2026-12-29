@@ -1554,6 +1554,12 @@ void McservReportsActualIo() {
               fs::file_size(card / "SAVE", error) == 3,
           "mcserv: slot 2's card keeps its own files");
     word(close, 0, u32(fd)); call(3, close);
+    auto list = req(); word(list, 0xC, 8); word(list, 0x10, buffer + 0x100); name(list, "/*");
+    Check(call(0x0D, list) == 1 && call(0x12, space) == 1, "mcserv: slot 2's folder in slot 1's is nothing on that card");
+    auto info = req(); word(info, 0x1C, buffer);
+    Check(call(1, info) == -1 && generated::ReadU32(buffer + 4) == 7999, "mcserv: a new card, and what its files leave free");
+    fs::resize_file(card / "SAVE", 9u << 20, error);
+    Check(call(1, info) == 0 && generated::ReadU32(buffer + 4) == 2000, "mcserv: past a card's 8 MB there is still room");
     ps2host::mc2::SetCardDirectory("", 1);
     fs::remove(card / "2" / "SAVE", error);
     fs::remove(card / "2", error);

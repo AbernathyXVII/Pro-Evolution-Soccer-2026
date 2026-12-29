@@ -18,7 +18,7 @@ Spanish (SLES-53544). What the tools take from it stays on your PC.
 - Wide screens up to 21:9, which show more of the pitch instead of a stretched picture.
 - The real names of the competitions, clubs and stadiums. Their crests and logos are not here: the tools in
   [games/pes5/tools](games/pes5/tools) make them from your own pictures.
-- Saves are plain files in a folder beside the program.
+- Every save, from Master League to replays and formations, goes in the folder `save` beside the program, as plain files.
 
 ## Build the game from your disc
 
