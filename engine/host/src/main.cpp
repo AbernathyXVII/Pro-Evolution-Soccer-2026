@@ -156,17 +156,20 @@ std::vector<std::string> PlayArguments(const char* self) {
     std::setvbuf(stderr, nullptr, _IONBF, 0);
     std::fprintf(stderr, "[port] disc %s\n", disc.c_str());
     std::fprintf(stderr, "[port] saves %s\n", save_directory.string().c_str());
-    // Keep the automatic translation queue beside the build's configuration.
-    // A double-clicked development port must leave the next missing guest
-    // routine available to the build workflow, just like a scripted test.
     std::vector<std::string> args = {
-        self, "--disc", disc, "--discover", (here.parent_path() / "discovered.txt").string(),
-        "--dump-ram", (here.parent_path() / "runtime-ram.bin").string(),
+        self, "--disc", disc,
         // The host's libmc compatibility layer consumes this directory, but
         // it is intentionally named as normal PC saved data rather than
         // exposing a PS2 memory-card image to the player.
         "--memcard", (save_directory / "save").string(),
     };
+    // Keep the automatic translation queue beside the build's configuration.
+    // A double-clicked development port must leave the next missing guest
+    // routine available to the build workflow, just like a scripted test.
+    // Only there: a player's copy writes nothing outside its own folder.
+    if (std::filesystem::exists(here / "CMakeCache.txt", error))
+        args.insert(args.end(), {"--discover", (here.parent_path() / "discovered.txt").string(),
+                                 "--dump-ram", (here.parent_path() / "runtime-ram.bin").string()});
     if (memory_card_is_preconnected)
         args.insert(args.end(), {"--setting", "mcserv.present_as_existing=on"});
     args.insert(args.end(), {"--window", "--gpu", "--audio", "--timeout", "315360000"}); // ten years
