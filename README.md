@@ -30,7 +30,8 @@ of corrections made by hand contain game code, so they are not published.
 
 ## Licence and trademarks
 
-`engine/` is under the [MIT licence](engine/LICENSE).
+This port's own code and notes are under the [MIT licence](LICENSE), and `engine/` is under its own
+[MIT licence](engine/LICENSE). Neither covers the game itself, which belongs to its owners.
 
 This project is not affiliated with, endorsed by or sponsored by Konami. *Pro Evolution Soccer* and the names of the
 competitions, clubs and stadiums belong to their owners.
