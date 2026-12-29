@@ -882,7 +882,8 @@ So since 2026-12-29 the game speaks Italian with those two files laid over this 
   0x008B2140) and after an option file is loaded (memorycard.ovl, 0x005FB2E8).
 - The tables of the archives' entries have a column for each language: 0x0039FF50, 0x0039FCC0 (27 groups of texts) and
   0x0039E2E0 (276 pictures). I_TEXT.AFS has 303 entries, as many as E_TEXT.AFS, and 254 are the same bytes. Two pairs are
-  the other way round (295 and 296, 299 and 300), as the tables say. The 8,363 texts have the same numbers.
+  the other way round (295 and 296, 299 and 300), as the tables say. The 8,363 texts have the same numbers. The commentary
+  has 10,922 entries in each of the five languages, none of them empty.
 - The menu of the languages (bootset.ovl, 0x008B1D30) has four rows, from 0x008B4EE0, 0x008B4EF0 and 0x008B4F00: 0, 1, 2
   and 4. With Italian chosen in the launcher the first one is Italian's, not English's (`LanguageMenu`, overrides.cpp).
 - An option file has its commentary's language, and loading it sets that (from 0x005FA180). Not to Italian nor from it

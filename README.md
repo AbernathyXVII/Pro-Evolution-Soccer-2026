@@ -36,14 +36,21 @@ winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passi
 
 Then:
 
-1. Download this repository (Code, Download ZIP) and extract it to a folder with a short path, such as `C:\PES5`.
-2. Drop your disc image on `build.bat`, or double click it and choose the image.
+1. Open a new PowerShell window, and download this repository to a folder with a short path, such as `C:\PES5`:
+
+   ```powershell
+   git clone https://github.com/AbernathyXVII/Pro-Evolution-Soccer-2026 C:\PES5
+   ```
+
+2. In that folder, drop your disc image on `build.bat`, or double click it and choose the image.
 3. Wait. It took 25 minutes on the PC it was tried on, and a slower one can take over an hour. If it stops, start it
    again: it goes on from there.
 4. The game is in the new folder `PES5`. Run `pes5.exe`; the `README.txt` beside it has the controls.
 
-**Don't share `pes5.exe`: it holds the game's program, translated.** The folder `games` is only needed to build again,
-after an update: your saves and settings, in `PES5`, stay as they are.
+**Don't share `pes5.exe`: it holds the game's program, translated.**
+
+To update the game, run `git -C C:\PES5 pull` and build again: only what changed is compiled. Your saves and settings,
+in the folder `PES5`, stay as they are.
 
 ## What is here
 

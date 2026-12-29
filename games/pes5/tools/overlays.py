@@ -43,6 +43,17 @@ def overlays(archive: bytes) -> list:
     return found
 
 
+def write(path: str, value) -> None:
+    """Only if it changes: git, which may have given the file other line ends, would see it modified and refuse a pull."""
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as handle:
+            if json.load(handle) == value:
+                return
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        json.dump(value, handle, indent=2)
+        handle.write("\n")
+
+
 def main(argv) -> int:
     source = argv[1] if len(argv) > 1 else os.path.join(GAME, "extracted", "afs", "OVER.AFS")
     with open(source, "rb") as handle:
@@ -62,18 +73,14 @@ def main(argv) -> int:
             "address": "0x%08X" % load,
             "size": "0x%X" % (len(image) + bss),
             "code": [["0x%08X" % (load + HEADER), "0x%08X" % (load + code_end)]]}}
-        with open(os.path.join(directory, "game.json"), "w", encoding="utf-8", newline="\n") as handle:
-            json.dump(description, handle, indent=2)
-            handle.write("\n")
+        write(os.path.join(directory, "game.json"), description)
         listed.append("overlays/" + stem)
         print("%-24s 0x%08X  %8d bytes of code" % (name, load, code_end - HEADER))
     path = os.path.join(GAME, "game.json")
     with open(path, encoding="utf-8") as handle:
         game = json.load(handle)
     game["overlays"] = listed
-    with open(path, "w", encoding="utf-8", newline="\n") as handle:
-        json.dump(game, handle, indent=2)
-        handle.write("\n")
+    write(path, game)
     print("%d overlays with code, listed in %s" % (len(listed), path))
     return 0
 
