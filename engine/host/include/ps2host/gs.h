@@ -213,7 +213,7 @@ public:
         const Vertex* vertices;
         u32 count;
         u64 fogcol;
-        bool pabe;
+        bool pabe, dither;
         u64 generation;     // Apply's count of register writes: the same, no register changed
     };
     std::function<void(const DrawCall&)> on_draw;

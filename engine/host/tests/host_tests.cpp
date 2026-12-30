@@ -2783,6 +2783,14 @@ void BindingsKeepAndSwap() {
           "bindings: the buttons' names");
 }
 
+void DetailsSupersampleUnlessAntialiasingIsSet() {
+    Check(!ps2host::DetailsImproved() && ps2host::SupersamplingFactor() == 1, "details: the game's own unless set");
+    ps2host::RunSetting("details", "improved");
+    Check(ps2host::DetailsImproved() && ps2host::SupersamplingFactor() == 2, "details: improved draws twice as large");
+    ps2host::RunSetting("antialiasing", "smaa");
+    Check(ps2host::SupersamplingFactor() == 1, "details: an antialiasing setting stays the player's");
+}
+
 /* The picture half way between two steps, from their lists: the ground, players all of one model, and a sprite the
    game put on the screen itself. The camera moves along x. */
 void StepsBlendHalfWay() {
@@ -2860,6 +2868,7 @@ int main() {
     StepsBlendHalfWay();
     BlanksLockToTheScreen();
     BindingsKeepAndSwap();
+    DetailsSupersampleUnlessAntialiasingIsSet();
     HudAnchorsAndPlaces();
     LibnetSendsDatagrams();
     OverlaysRunWhatIsLoaded();

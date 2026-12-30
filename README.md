@@ -16,6 +16,8 @@ Spanish (SLES-53544). What the tools take from it stays on your PC.
 - Every mode but the network one: single matches, Master League, League, Cup, Training, Edit and the options.
 - 30, 60 or 120 pictures a second at the same game speed, drawn by the graphics card with Vulkan.
 - Wide screens up to 21:9, which show more of the pitch instead of a stretched picture.
+- Finer details, off until you choose them (ESC, then Details): grass that keeps its grain in the distance, smooth
+  edges, whole goal nets. The game's own textures and colours stay as they are.
 - The real names of the competitions, clubs and stadiums.
 - Mods: folders in `mods`, beside the program. ESC in the game, then Mods, turns each on or off; the game asks first,
   because it starts again. One is there from the start, off until you turn it on: *Official crests and logos*, the clubs'

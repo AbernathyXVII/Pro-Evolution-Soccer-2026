@@ -107,6 +107,16 @@ proved itself in PCSX2's hardware renderers, made smaller:
   DATE batch a setup pass (shaders/date.*) samples the target and sets the
   stencil where its alpha bit equals DATM, and the batch draws with a stencil
   EQUAL test.
+* A 16-bit target the game dithers (DTHE) keeps the eight bits a channel the
+  image has (`GsDrawState::dither`): the GS dithers to hide its 32 levels, and
+  cut to them alone a slow gradient came out in squares. What samples the
+  target, or stores it in local memory, still takes five. The software GS cuts
+  and does not dither.
+* Drawn larger, a surface in perspective that is one tile of a texture (its
+  sides at multiples of 16 texels) samples no further than the tile's own
+  texels (`KeepToTiles`): bilinear filtering took the next tile's colour along
+  the sides, a line of it between PES 5's advertising boards. Where the
+  surface goes on into the next tile it is filtered as before.
 * Not yet checked against the Vulkan validation layers (not installed on the
   machine this was written on); the results are what the tests check.
 * `ps2gpu_tests` checks each of these by reading pixels back.
@@ -314,6 +324,9 @@ environment):
 - `SetGpuModernTextures(on)`: mipmapped textures take their level from the
   screen, trilinear and anisotropic (tag bit 1;
   `PS2HOST_MODERN_TEXTURES=1` for a replay).
+- `SetWindowDetails("improved")` (the settings panel's "Details"): the
+  anisotropic filter on what the game mipmaps (`SetGpuTextureFilter`), and
+  supersampling, `ssaa2`, unless `antialiasing` is set.
 - `GpuName()` lets a game weigh its defaults by the GPU.
 
 Burnout 3's use of all this: games/burnout3/port/graphics.cpp, FINDINGS

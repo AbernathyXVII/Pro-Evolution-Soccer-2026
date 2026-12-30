@@ -1774,7 +1774,7 @@ void OnDraw(const gs::Gs::DrawCall& call) {
     u64 regs[12];
     auto gather = [&] {
         const u64 now[12] = {call.prim, c.frame, c.scissor, c.tex0, c.tex1, c.clamp, c.alpha, c.test, c.zbuf,
-                             call.texa, call.fogcol | (u64(call.pabe) << 63) | (c.fba & 1) << 62,
+                             call.texa, call.fogcol | (u64(call.pabe) << 63) | (c.fba & 1) << 62 | u64(call.dither) << 61,
                              c.miptbp1 ^ (c.miptbp2 * 31)};
         std::memcpy(regs, now, sizeof regs);
     };
@@ -2031,6 +2031,7 @@ void OnDraw(const gs::Gs::DrawCall& call) {
     state.d = ps2gpu::BlendColour(std::min(2u, Bits(c.alpha, 6, 2)));
     state.fix = Bits(c.alpha, 32, 8);
     state.pabe = call.pabe;
+    state.dither = call.dither;
     state.fog = (call.prim >> 5) & 1;
     state.fogcol = u32(call.fogcol & 0xFFFFFF);
     // Depth: ZTE with ZBUF.
@@ -2347,6 +2348,7 @@ bool StartGpuRenderer(std::string* error, GpuMode mode, bool show) {
         bridge.renderer = ps2gpu::MakeThreadedGsRenderer(std::move(bridge.renderer));
     g_bridge = &bridge;
     OpenTexturePack();
+    if (DetailsImproved()) SetGpuTextureFilter(4, 16);
     bridge.primary = mode == GpuMode::Primary;
     // The CPU's waits for the GPU, on the profiler's timeline, by why.
     ps2gpu::SetGpuWaitObserver([](const char* why, std::uint64_t from_ns, std::uint64_t to_ns) {

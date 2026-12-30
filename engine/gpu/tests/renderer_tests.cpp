@@ -462,6 +462,63 @@ void WholeSprites(ps2gpu::GsRenderer& renderer) {
     renderer.SetScale(1);
 }
 
+/* A 16-bit target the game dithers keeps all it is given; another has five bits a channel. */
+void Dithered(ps2gpu::GsRenderer& renderer) {
+    ps2gpu::GsDrawState state = Target(0xA0);
+    state.psm = 0x0A;
+    Rect(renderer, state, 0, 0, 32, 32, Rgba(0x47, 0x9F, 0xE3, 0x80));
+    state.dither = true;
+    Rect(renderer, state, 32, 0, 64, 32, Rgba(0x47, 0x9F, 0xE3, 0x80));
+    std::vector<std::uint32_t> pixels;
+    std::uint32_t w = 0, h = 0;
+    renderer.ReadTarget(0xA0, 1, 0x0A, &pixels, &w, &h);
+    Check(pixels.size() == 64 * 64 && pixels[4] == Rgba(0x40, 0x98, 0xE0, 0x80), "a 16-bit target has five bits a channel");
+    Check(pixels.size() == 64 * 64 && pixels[40] == Rgba(0x47, 0x9F, 0xE3, 0x80), "a dithered one keeps the eight");
+}
+
+/* On a target drawn larger, a quad in perspective with one tile of a texture (rows 16 to 31, green) has none of the
+   next tiles' colours along its sides; where the surface goes on into the next tile it is filtered as before. */
+void KeptToTiles(ps2gpu::GsRenderer& renderer) {
+    renderer.SetScale(3);
+    const std::uint32_t red = Rgba(0xFF, 0, 0, 0x80), green = Rgba(0, 0xFF, 0, 0x80);
+    std::vector<std::uint32_t> texels(64 * 64, red);
+    for (int i = 16 * 64; i < 32 * 64; ++i) texels[i] = green;
+    renderer.UploadTexture(91, texels.data(), 64, 64);
+    ps2gpu::GsDrawState state = Target(0xA8);
+    state.fbw = 8;                                          // (one of 320 pixels or less is never drawn larger)
+    state.width = 512;
+    state.scissor_x1 = 511;
+    state.textured = state.bilinear = true;
+    state.texture = 91;
+    state.tfx = ps2gpu::TextureFunction::Decal;
+    state.tw = state.th = 64;
+    auto quad = [&](float x, float y0, float y1, float t0, float t1) {
+        auto at = [&](float px, float py, std::uint32_t z, float s, float t) {
+            return ps2gpu::GsVertex{px, py, z, 0x80, 0x80, 0x80, 0x80, s, t / 64, 1};
+        };
+        const ps2gpu::GsVertex v[6] = {at(x, y0, 1, 0, t0), at(x + 64, y0, 1, 1, t0), at(x, y1, 2, 0, t1),
+                                       at(x + 64, y0, 1, 1, t0), at(x, y1, 2, 0, t1), at(x + 64, y1, 2, 1, t1)};
+        renderer.DrawTriangles(state, v, 3);
+        renderer.DrawTriangles(state, v + 3, 3);
+    };
+    quad(8, 8, 40, 16, 32);
+    quad(100, 8, 24, 0, 16);
+    quad(100, 24, 40, 16, 32);
+    std::vector<std::uint32_t> pixels;
+    std::uint32_t w = 0, h = 0;
+    Check(renderer.ReadTargetFull(0xA8, 8, 0, &pixels, &w, &h) && w == 1536 && h == 192, "a target three times as large");
+    if (pixels.size() == 1536 * 192) {
+        int tile = 0, neighbour = 0, both = 0;              // pixels of the tile's colour; with some red, in each
+        for (int y = 24; y <= 120; ++y) {
+            for (int x = 24; x <= 216; ++x) tile += pixels[y * 1536 + x] == green, neighbour += (pixels[y * 1536 + x] & 0xFF) != 0;
+            for (int x = 300; x <= 492; ++x) both += (pixels[y * 1536 + x] & 0xFFFF) != 0xFF00 && (pixels[y * 1536 + x] & 0xFFFF) != 0xFF;
+        }
+        Check(tile >= 191 * 95 && neighbour == 0, "a tile's sides have none of the next one's colour");
+        Check(both >= 191, "a surface that goes on into the next tile has both where they meet");
+    }
+    renderer.SetScale(1);
+}
+
 }  // namespace
 
 int main() {
@@ -491,6 +548,8 @@ int main() {
     TargetFromMemory(*renderer);
     PartlyMaskedChannels(*renderer);
     WholeSprites(*renderer);
+    Dithered(*renderer);
+    KeptToTiles(*renderer);
     if (g_failures) std::printf("gpu renderer tests: %d failed\n", g_failures);
     else std::printf("gpu renderer tests: all passed (%s)\n", gpu->Describe().c_str());
     return g_failures ? EXIT_FAILURE : EXIT_SUCCESS;

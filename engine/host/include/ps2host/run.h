@@ -467,6 +467,13 @@ float PictureAspect();
    averaged down to the window's size. */
 void SetWindowAntiAliasing(const std::string& mode);
 u32 SupersamplingFactor();
+/* The picture's details (the "details" setting): "original", the default, or
+   "improved" - what the game's own textures and models hold, shown: mipmapped
+   textures filtered anisotropically (the grass of a pitch seen along it), and
+   supersampling, "ssaa2" where "antialiasing" is not set (thin things whole,
+   a net; edges smooth). */
+void SetWindowDetails(const std::string& details);
+bool DetailsImproved();
 /* A line after the window's title (a game's tool says what it is doing);
    empty for the title alone. */
 void SetWindowStatus(const std::string& status);

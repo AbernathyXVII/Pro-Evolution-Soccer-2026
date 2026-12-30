@@ -126,6 +126,10 @@ struct GsDrawState {
     BlendAlpha c = BlendAlpha::Source;
     std::uint32_t fix = 0x80;
     bool pabe = false;                                   /* PABE: blend only where As >= 0x80 */
+    /* DTHE: the GS dithers what it stores in 16 bits, to hide its 32 levels a
+       channel. The target has 8 bits here and keeps them all, for the screen;
+       a texture or local memory still takes five of them. */
+    bool dither = false;
 
     /* Fog (PRIM.FGE): C = (F * C + (255 - F) * FOGCOL) / 256, colour only. */
     bool fog = false;

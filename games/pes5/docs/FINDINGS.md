@@ -995,6 +995,40 @@ To look into one frame: `PS2HOST_CAPTURE_FRAME=N` in a `--gpu` run, then `--gs-r
 with `PS2HOST_REPLAY_GPU=1` for the GPU, stopped at a primitive with `PS2HOST_REPLAY_STOP_PRIM`. Each takes
 under a second.
 
+## Lines on the boards, squares in the panels, finer details
+
+Two faults showed in a match on a large screen (2026-12-30). The game draws both things the same way on the PS2; at its
+own resolution they are less than a pixel wide, or hidden by the console.
+
+- Lines of another colour ran along the advertising boards. Several boards share one texture, one above the other, and
+  each board's polygon ends where its own picture does. The filter mixes the four texels around a point, so along that
+  edge up to half of the colour came from the next board. A surface that is one tile of a texture now keeps to its own
+  texels (`KeepToTiles`, engine/docs/GPU.md). A shirt or a head goes on from one tile into the next, and there nothing
+  changes. Checked in 33 scenes: of 18,604 sides kept to their tile, 239 had the surface going on in another batch of
+  triangles, which the rule does not see. There the picture moves by half a texel at most.
+- Purple and green squares showed in the pause window and in the menus. The game draws with eight bits a channel and
+  copies the picture to a display buffer that has five, with the GS's dithering on. The GPU cut the copy to five bits
+  and did not dither, so a slow gradient came out in steps. The copy keeps its eight bits now. In close-ups with a
+  blurred background, which the game makes by blending, some points are now one level in 32 brighter, or two: the
+  blend loses nothing. The rest of the 3,442 recorded pictures did not change at five bits.
+
+That copy is made in strips 32 pixels wide. Each used to be a draw of its own, and at a higher resolution a seam showed
+between two of them, which made a thin line look broken every 32 pixels. They are one draw now, without seams.
+
+"Details" in the settings panel (Esc or F9) is off (`original`) until the player chooses `improved`. It shows more of
+what the game already holds and adds nothing of its own:
+
+- The textures the game mipmaps, the pitch's above all, are filtered along the way they are seen (anisotropic, 16
+  samples). The grass keeps its grain up to the far side instead of turning into one flat green, in the same colours.
+- The picture is drawn twice as large again in each direction and averaged down. Edges are smooth, and thin things such
+  as a goal's net or the pitch's lines are whole.
+
+Between the two the pitch's mean colour moves by 2 or 3 levels in 255, and the panels do not change. There is no better
+model of a player to switch on: the game draws its most detailed one at every distance.
+
+A match on a GeForce RTX 4070 Ti at 2560x1440 stays at 120 pictures a second either way: the card is busy 10 to 25% of
+the time instead of 3 to 7%. The row can be changed in the middle of a match, at the cost of one picture.
+
 ## 30, 60 or 120 pictures a second
 
 At 60 Hz the game steps and draws at every blank, so it has 60 pictures a second of its own. "Frame rate" in the

@@ -282,14 +282,16 @@ constexpr std::uint32_t kMaxScale = 8;      // 4 the resolution's, twice that su
    bit positions whatever the format (the GS masks the colour before it is
    made 16-bit, as the software GS and PCSX2 do): a 16-bit format stores the
    top five bits of each colour byte and alpha's top bit (0x80F8F8F8), the
-   rest stay 0 either way, so count as kept; a 24-bit format keeps the alpha
-   it does not store. (Read as a 16-bit pixel's bits, Burnout 3's FBMSK
+   rest stay 0 either way, so count as kept - but the colour's where the game
+   dithers (GsDrawState::dither); a 24-bit format keeps the alpha it does not
+   store. (Read as a 16-bit pixel's bits, Burnout 3's FBMSK
    0x3FFF wrote alpha's top two bits alone, not its byte: its depth into the
    picture's alpha - the haze, the sun's halo - came out wrong.) */
-std::uint32_t KeptBits(std::uint32_t fbmsk, std::uint32_t psm) {
-    if (psm == 0x02 || psm == 0x0A || psm == 0x32 || psm == 0x3A) return fbmsk | ~0x80F8F8F8u;
-    if (psm == 0x01 || psm == 0x31) return fbmsk | 0xFF000000u;
-    return fbmsk;
+std::uint32_t KeptBits(const GsDrawState& s) {
+    if (s.psm == 0x02 || s.psm == 0x0A || s.psm == 0x32 || s.psm == 0x3A)
+        return s.fbmsk | (s.dither ? 0x7F000000u : ~0x80F8F8F8u);
+    if (s.psm == 0x01 || s.psm == 0x31) return s.fbmsk | 0xFF000000u;
+    return s.fbmsk;
 }
 
 /* The channels written whole or in part (Vulkan's write mask: R, G, B, A in
@@ -314,7 +316,9 @@ bool PartlyMasked(std::uint32_t kept) {
    a fixed-point target clamps to 1 (Burnout 3's glow: (Cs - Cd) * 0xFF/128,
    then Cs * 0xFF/128 - at half its strength). The shader blends instead,
    from a copy of the target. */
-bool Is16Bit(std::uint32_t psm) { return psm == 0x02 || psm == 0x0A || psm == 0x32 || psm == 0x3A; }
+bool Is16Bit(const GsDrawState& s) {            // stored as five bits a channel
+    return !s.dither && (s.psm == 0x02 || s.psm == 0x0A || s.psm == 0x32 || s.psm == 0x3A);
+}
 
 /* Dual-source blending (the factor a second output): Blender16 needs it. */
 bool g_dual_source_blend = false;
@@ -333,7 +337,7 @@ bool g_dual_source_blend = false;
    shadows, its characters added into and taken out of a 16-bit buffer: 900
    copies of it a picture, three quarters of the GPU's time at 3x. */
 int Blender16(const GsDrawState& s) {
-    if (!g_dual_source_blend || !s.blend || !Is16Bit(s.psm) || s.c == BlendAlpha::Dest) return 0;
+    if (!g_dual_source_blend || !s.blend || !Is16Bit(s) || s.c == BlendAlpha::Dest) return 0;
     using C = BlendColour;
     const bool one = s.c == BlendAlpha::Fix && s.fix == 0x80;
     auto sign = [](C plus, C minus) { return plus == C::Zero && minus == C::Source ? 3 : 2; };
@@ -351,7 +355,7 @@ bool ShaderBlend(const GsDrawState& s) {
     // it would read more than the GS has - Burnout 3's picture copied into
     // its 16-bit display buffer, blended over the last, came out 9 brighter
     // in the dark) - unless the blender can (Blender16).
-    if (Is16Bit(s.psm)) return Blender16(s) == 0;
+    if (Is16Bit(s)) return Blender16(s) == 0;
     if (s.a == s.b) return false;
     // The destination's alpha as the factor (C = Ad): over 128 on the GS,
     // over 255 as the blender reads a byte (DST_ALPHA) - at half its strength.
@@ -372,7 +376,7 @@ constexpr std::uint32_t kShaderBlend = 1u << 15;
    (bits 9-12, inverted so that 0 is the plain pipeline); bit 15 the blend
    in the shader. */
 std::uint32_t PipelineKey(const GsDrawState& s) {
-    const std::uint32_t masked = (~WriteMask(KeptBits(s.fbmsk, s.psm)) & 0xF) << 9;
+    const std::uint32_t masked = (~WriteMask(KeptBits(s)) & 0xF) << 9;
     if (!s.blend) return masked;
     if (const int way = Blender16(s)) {
         // S written, or Cd + S, Cd - |S| (the shader's S, its factor 1): as
@@ -446,7 +450,7 @@ bool SameBatch(const GsDrawState& x, const GsDrawState& y) {
            // PipelineKey's inputs compared rather than two keys built a
            // primitive: the format, mask, width and sprite kind are compared
            // already, and the blend's operands and FIX are here.
-           x.blend == y.blend && (!x.blend || (x.a == y.a && x.b == y.b && x.c == y.c && x.d == y.d &&
+           x.dither == y.dither && x.blend == y.blend && (!x.blend || (x.a == y.a && x.b == y.b && x.c == y.c && x.d == y.d &&
            x.fix == y.fix && x.pabe == y.pabe)) && x.depth == y.depth &&
            (!x.depth || (x.zbp == y.zbp && x.ztst == y.ztst && x.depth_write == y.depth_write)) &&
            x.fog == y.fog && (!x.fog || x.fogcol == y.fogcol) && x.date == y.date && (!x.date || x.datm == y.datm) &&
@@ -621,6 +625,19 @@ private:
     };
     std::vector<FlatQuad> quads_;
     void FlatQuadRange(FlatQuad& q, const GsDrawState& state);
+    /* The batch's triangles in perspective kept to their tiles: the sides
+       they may keep to, and at each of those sides' corners (where on the
+       screen, which side) whether a surface lies past it. */
+    struct TileSide {
+        std::size_t vertex;             // its triangle's first in pending_
+        int range;                      // which of VertexRange's four
+        float keep;
+        std::uint64_t corner[3];
+        int corners;
+    };
+    std::vector<TileSide> tile_sides_;
+    std::unordered_map<std::uint64_t, bool> tile_corners_;
+    void KeepToTiles();
     /* ...and what it reads of its target (texels; for blending in the shader
        the pixels it draws), so the copy is of that alone - a whole target a
        copy was 60 a race frame, ten megabytes each at 3x. read_all_: what it
@@ -3165,6 +3182,76 @@ void VulkanGsRenderer::FlatQuadRange(FlatQuad& q, const GsDrawState& state) {
     }
 }
 
+/* A triangle that ends where its picture does, at the side of a tile - one of
+   several pictures in a texture (a stadium's advertising boards, one above
+   another): S and T kept half a texel inside that side. Bilinear reads a texel
+   either side, and past it is the next picture's: a line of its colour along
+   the edge, at the PS2's size only where a pixel falls so near. Tiles' sides
+   are at multiples of 16 texels, and two of the triangle's corners share one.
+   Not where a surface goes on past the side, from the same corner (a shirt, a
+   head of hair), nor at the texture's own border, where it goes on from the
+   other one (a pitch's line, soft-edged so).
+   shortcut: a surface going on in another batch (another state) is not seen,
+   and a seam of half a texel stays there; keep the corners a frame if one shows. */
+void VulkanGsRenderer::KeepToTiles() {
+    if (scale_ <= 1 || !state_.textured || !state_.bilinear || state_.sprite || state_.texture_target ||
+        !state_.tw || !state_.th || ranges_.size() != pending_.size())
+        return;
+    constexpr float kSame = 1.0f / 64.0f;       // of a texel: what the GS's floats lose
+    const float size[2] = {float(state_.tw), float(state_.th)};
+    // A corner on a side: where it is, S or T, which multiple of 16, and the
+    // way past it (0 below, 1 above).
+    const auto corner = [](const PackedVertex& v, int axis, float side, int past) {
+        return std::uint64_t(std::uint32_t(int(v.x * 16.0f))) << 45 |
+               (std::uint64_t(std::uint32_t(int(v.y * 16.0f))) & 0x1FFFFFu) << 24 |
+               (std::uint64_t(std::uint32_t(int(side / 16.0f))) & 0x3FFFFFu) << 2 | std::uint64_t(axis) << 1 | past;
+    };
+    const auto each = [&](auto&& use) {         // use(first vertex, axis, S or T in texels at its three)
+        for (std::size_t i = 0; i + 3 <= pending_.size(); i += 3) {
+            const PackedVertex* v = pending_.data() + i;
+            if (v[0].z == v[1].z && v[1].z == v[2].z && v[0].q == v[1].q && v[1].q == v[2].q) continue;     // (FlatQuadRange)
+            for (int axis = 0; axis < 2; ++axis) {
+                float c[3];
+                for (int k = 0; k < 3; ++k) c[k] = (axis ? v[k].t : v[k].s) / (v[k].q != 0.0f ? v[k].q : 1.0f) * size[axis];
+                use(i, axis, c, std::min({c[0], c[1], c[2]}), std::max({c[0], c[1], c[2]}));
+            }
+        }
+    };
+    tile_sides_.clear();
+    tile_corners_.clear();
+    each([&](std::size_t i, int axis, const float* c, float lo, float hi) {
+        const float middle = c[0] + c[1] + c[2] - lo - hi;
+        if (middle - lo > kSame && hi - middle > kSame) return;
+        const float sides[2] = {std::floor((lo + kSame) / 16.0f) * 16.0f, std::ceil((hi - kSame) / 16.0f) * 16.0f};
+        for (int high = 0; high < 2; ++high) {
+            const float side = sides[high], gap = high ? side - hi : lo - side;
+            if (gap >= 0.5f || (gap <= kSame && std::fmod(side, size[axis]) == 0.0f)) continue;
+            TileSide s{i, axis + 2 * high, (side + (high ? -0.5f : 0.5f)) / size[axis], {}, 0};
+            for (int k = 0; k < 3; ++k)
+                if (std::fabs(c[k] - side) < 0.5f)
+                    tile_corners_.emplace(s.corner[s.corners++] = corner(pending_.data()[i + k], axis, side, high), false);
+            tile_sides_.push_back(s);
+        }
+    });
+    if (tile_sides_.empty()) return;
+    each([&](std::size_t i, int axis, const float* c, float lo, float hi) {
+        for (int k = 0; k < 3; ++k) {
+            const float side = std::round(c[k] / 16.0f) * 16.0f;
+            if (std::fabs(c[k] - side) >= 0.5f) continue;
+            for (int past = 0; past < 2; ++past) {
+                if ((past ? hi - side : side - lo) < 0.5f) continue;
+                const auto at = tile_corners_.find(corner(pending_.data()[i + k], axis, side, past));
+                if (at != tile_corners_.end()) at->second = true;
+            }
+        }
+    });
+    for (const TileSide& s : tile_sides_) {
+        bool ends = true;
+        for (int k = 0; k < s.corners; ++k) ends = ends && !tile_corners_[s.corner[k]];
+        for (int k = 0; ends && k < 3; ++k) ranges_[s.vertex + k].range[s.range] = s.keep;
+    }
+}
+
 void VulkanGsRenderer::Flush() {
     RecordShuffle();
     drawn_any_ = false;
@@ -3176,6 +3263,7 @@ void VulkanGsRenderer::Flush() {
     const int read_x0 = read_x0_, read_y0 = read_y0_, read_x1 = read_x1_, read_y1 = read_y1_;
     read_any_ = read_all_ = false;
     if (pending_.empty()) return;
+    KeepToTiles();
     const VkDeviceSize bytes = pending_.size() * sizeof(PackedVertex);
     VkBuffer vertex_buffer = VK_NULL_HANDLE;
     VkDeviceSize vertex_offset = 0;
@@ -3293,7 +3381,7 @@ void VulkanGsRenderer::Flush() {
     // passing ones, 2 none).
     struct Pass { std::uint32_t mode; bool depth_write; std::uint32_t write_mask; };
     const bool depth_write = state_.depth && state_.depth_write;
-    const std::uint32_t kept = KeptBits(state_.fbmsk, state_.psm);
+    const std::uint32_t kept = KeptBits(state_);
     const std::uint32_t mask = WriteMask(kept);
     // A channel FBMSK masks only in part is drawn exactly with two logic ops -
     // which replace blending, so only where the blend leaves the source as it
@@ -3340,7 +3428,7 @@ void VulkanGsRenderer::Flush() {
     params.blend_ops = std::uint32_t(state_.a) | std::uint32_t(state_.b) << 2 | std::uint32_t(state_.c) << 4 |
                        std::uint32_t(state_.d) << 6;
     if (state_.textured && t->scale > 1) params.blend_ops |= (t->scale & 0xFFu) << 8;
-    if (Is16Bit(state_.psm)) params.blend_ops |= 1u << 16;    // gs.frag: colour cut to five bits a channel
+    if (Is16Bit(state_)) params.blend_ops |= 1u << 16;    // gs.frag: colour cut to five bits a channel
     if (state_.tag & 1u) params.blend_ops |= 1u << 19;          // gs.frag: the paint's Fresnel term
     if (state_.tag & 2u) params.blend_ops |= 1u << 20;          // gs.frag: modern texture filtering
     params.blend_ops |= ((state_.tag >> 8) & 7u) << 22 |       // ...its taps, and the player's filter

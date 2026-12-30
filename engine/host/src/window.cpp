@@ -305,6 +305,9 @@ void PresentGdi() {
     ReleaseDC(g_window, dc);
 }
 
+/* The "antialiasing" setting; not set, as "details" has it. */
+std::string AntiAliasingWanted() { return Setting("antialiasing", DetailsImproved() ? "ssaa2" : "off"); }
+
 #ifdef PS2HOST_VULKAN
 /* The "antialiasing" setting as the display takes it: supersampling's
    pictures (drawn larger, SupersamplingFactor) averaged down. */
@@ -481,7 +484,7 @@ bool OpenWindow(const wchar_t* title, int width, int height) {
         g_display->SetGpuDoneObserver(NoteGpuDone);
         if (SettingOn("vsync")) g_display->SetVsync(true);
         g_display->SetAspect(SettingAspect());
-        g_display->SetAntiAliasing(DisplayAntiAliasing(Setting("antialiasing", "off")));
+        g_display->SetAntiAliasing(DisplayAntiAliasing(AntiAliasingWanted()));
         return true;
     }
     Note("window", "window: no Vulkan display (" + error + "); drawing with GDI");
@@ -897,8 +900,18 @@ void SetWindowAntiAliasing(const std::string& mode) {
 }
 
 u32 SupersamplingFactor() {
-    const std::string mode = Setting("antialiasing", "off");
+    const std::string mode = AntiAliasingWanted();
     return mode == "ssaa2" ? 2 : mode == "ssaa4" ? 4 : 1;
+}
+
+bool DetailsImproved() { return Setting("details") == "improved"; }
+
+void SetWindowDetails(const std::string& details) {
+    SetSetting("details", details);
+    SetGpuTextureFilter(DetailsImproved() ? 4 : 0, 16);
+#ifdef PS2HOST_VULKAN
+    if (g_display) g_display->SetAntiAliasing(DisplayAntiAliasing(AntiAliasingWanted()));
+#endif
 }
 
 float PictureAspect() {
