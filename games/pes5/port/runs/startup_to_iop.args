@@ -1,7 +1,6 @@
 --virtual-time
 --fast-disc
 --gs-inline
---setting pes5.auto_startup_prompts=on
 --setting pes5.language=english
 --until-frame 700
 --timeout 45

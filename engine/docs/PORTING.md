@@ -129,7 +129,8 @@ engine's PC settings panel over
 any game (`host/src/pc_menu.cpp`): resolution, aspect ratio, fullscreen (or a
 borderless window), v-sync, frame pacing, the volume and the texture pack,
 applied at once and saved in `pc_settings.ini`; the game gets no input while it
-is open. A port can also put its settings in the game's own menus (Burnout 3's
+is open. Its last row, Quit game, ends the program after a question (in
+Italian). A port can also put its settings in the game's own menus (Burnout 3's
 PC SETTINGS).
 
 The window's title is game.json's `title`. The executable's icon (the

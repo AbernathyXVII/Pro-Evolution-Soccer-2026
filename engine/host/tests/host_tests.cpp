@@ -2863,6 +2863,23 @@ void StepsBlendHalfWay() {
     Check(Between(before, elsewhere, shape, between).cut && between.empty(), "half way: a cut, no picture");
 }
 
+/* The panel's Quit game, its last row, asks first: No, where it starts, goes back, and only Yes ends the program.
+   The last test: it leaves the keys scripted and the window closed. */
+void ThePanelAsksBeforeItQuits() {
+    constexpr u64 kFirst = 100000;              // a frame no test has come to
+    const char* const keys[] = {"escape", "up", "enter", "enter", "enter", "right", "left", "enter", "enter", "up", "enter"};
+    ps2host::ScriptKey("tab", kFirst, kFirst);
+    u64 at = kFirst;
+    for (const char* key : keys) at += 2, ps2host::ScriptKey(key, at, at);
+    while (!ps2host::ScriptedKeyDown(0x09)) ps2host::DbcFrame();
+    int quit_after = 0;
+    for (int n = 1; n <= int(std::size(keys)); ++n) {
+        for (int frame = 0; frame < 2; ++frame) ps2host::DbcFrame(), ps2host::UpdatePcMenu();
+        if (!quit_after && ps2host::WindowClosed()) quit_after = n;
+    }
+    Check(quit_after == int(std::size(keys)), "panel: Quit game ends the program after a Yes alone");
+}
+
 int main() {
     SoundCatchesUpAfterAHitch();
     StepsBlendHalfWay();
@@ -2937,6 +2954,7 @@ int main() {
     SpuReverbHasNoImage();
     SpuInterpolatesAsTheHardware();
     SpuRoutesCore0ThroughCore1();
+    ThePanelAsksBeforeItQuits();
     std::printf(g_failures ? "host tests: %d failed\n" : "host tests: all passed\n", g_failures);
     return g_failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

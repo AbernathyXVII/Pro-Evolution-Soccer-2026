@@ -34,8 +34,12 @@ Italian is on another disc, SLES-53545. If you have an image of that one too,
 choose ITALIAN: the launcher asks for it once, and copies its texts and commentary
 beside the game.
 
+To change the language later, press Esc, choose PES 5 and then Language: the game
+has it from its next start. Its own menus no longer ask for one.
+
 Alt+Enter switches between a window and fullscreen. For fullscreen as a borderless
-window, press Esc and choose it under Fullscreen.
+window, press Esc and choose it under Fullscreen. To leave the game, press Esc and
+choose Quit game: it asks first.
 
 Details, in the same settings, can be set to Improved: sharper grass far away,
 smooth edges and whole nets, with the game's own textures and colours. It asks

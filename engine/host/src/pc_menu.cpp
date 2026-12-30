@@ -10,7 +10,8 @@
  *
  * A port's own settings (AddPortOptions) follow as pages, each row opening
  * one: its options, then Back. One that is read only as the game starts asks
- * first, and starts it again. A port without controls of its own has
+ * first, and starts it again. Quit game, under Close, asks first too, and ends
+ * the program. A port without controls of its own has
  * Controller and Keyboard pages: each DualShock 2 input, respectively
  * associated with a controller button or a key (bindings.h's GameController
  * and GameKeys).
@@ -48,9 +49,11 @@ int g_row = 0;
 int g_page = -1;                          // a port's page open (Pages()' index), -1 the first, own page below
 constexpr int kKeyboard = -2;             // the Keyboard page (GameKeys)
 constexpr int kController = -3;           // the Controller page (GameController)
+constexpr int kQuitting = -2;
 struct {
     int option = -1, value = 0, row = 0;
-} g_asked;                                // the port's option asked about (or -1), what it would be set to, its row
+} g_asked;                                // what is asked about: a port's option (what it would be set to, its row),
+                                          // kQuitting, or nothing (-1)
 int g_binding = -1;                       // the input a key is awaited for (the Keyboard page), or -1
 bool g_binding_armed = false;             // ...every key let go since it began
 
@@ -71,9 +74,9 @@ std::vector<std::string> Pages() {
 }
 
 /* A row shown: the engine's setting, a page's link, a port's option, an answer
-   (g_asked), or the last (Close; Back on a page). */
+   (g_asked), or the last (Close, and Quit game under it; Back on a page). */
 struct Row {
-    enum Kind { kChoice, kPage, kOption, kNo, kYes, kControllerLink, kController, kKeyLink, kKey, kLast } kind;
+    enum Kind { kChoice, kPage, kOption, kNo, kYes, kControllerLink, kController, kKeyLink, kKey, kLast, kQuit } kind;
     int index;
 };
 
@@ -201,6 +204,7 @@ std::vector<int> Rows() {
 /* What the panel shows now: the first page's rows and the ports' pages, or
    an open page's options. */
 std::vector<Row> Shown() {
+    if (g_asked.option == kQuitting) return {{Row::kYes, -1}, {Row::kNo, -1}};
     if (g_asked.option >= 0) return {{Row::kNo, -1}, {Row::kYes, -1}};
     std::vector<Row> rows;
     if (g_page == -1) {
@@ -220,6 +224,7 @@ std::vector<Row> Shown() {
             if (options[std::size_t(i)].page == page) rows.push_back({Row::kOption, i});
     }
     rows.push_back({Row::kLast, -1});
+    if (g_page == -1) rows.push_back({Row::kQuit, -1});
     return rows;
 }
 
@@ -232,6 +237,8 @@ void Draw(bool force = false) {
                                       : g_page == kKeyboard ? "PC SETTINGS > Keyboard   (ESC closes)"
                                       : g_page < 0           ? "PC SETTINGS   (ESC closes)"
                                       : "PC SETTINGS > " + Pages()[std::size_t(g_page)] + "   (ESC closes)"};
+    const bool quitting = g_asked.option == kQuitting;
+    if (quitting) lines = {"Vuoi veramente chiudere il gioco?"};        // a window of its own, in Italian as asked
     if (g_asked.option >= 0) {
         const PortOption& o = PortOptions()[std::size_t(g_asked.option)];
         lines.push_back("  Turn " + o.name + " " + o.values[std::size_t(g_asked.value)] + "?");
@@ -242,10 +249,12 @@ void Draw(bool force = false) {
         std::string text;
         const Row& row = rows[std::size_t(r)];
         if (row.kind == Row::kNo || row.kind == Row::kYes) {
-            text = row.kind == Row::kNo ? "No" : "Yes, restart the game";
-            help = "Anything not saved will be lost";
+            text = row.kind == Row::kNo ? "No" : quitting ? u8"S\u00EC" : "Yes, restart the game";
+            help = quitting ? "Quello che non hai salvato va perso" : "Anything not saved will be lost";
         } else if (row.kind == Row::kLast) {
             text = g_page == -1 ? "Close" : "Back";
+        } else if (row.kind == Row::kQuit) {
+            text = "Quit game";
         } else if (row.kind == Row::kPage) {
             text = Pages()[std::size_t(row.index)] + "  >";
         } else if (row.kind == Row::kControllerLink) {
@@ -288,10 +297,10 @@ void Draw(bool force = false) {
     shown = lines;
 }
 
-/* Back from a question to its option, from a page to the first (its row
+/* Back from a question to its row, from a page to the first (its row
    chosen), or the panel closed. */
 void Back() {
-    if (g_asked.option >= 0) {
+    if (g_asked.option != -1) {
         g_asked.option = -1;
         g_row = g_asked.row;
         return;
@@ -311,6 +320,16 @@ void Back() {
 void Change(int step) {
     const std::vector<Row> rows = Shown();
     const Row row = rows[std::size_t((std::min)(g_row, int(rows.size()) - 1))];
+    if (row.kind == Row::kQuit) {
+        g_asked = {kQuitting, 0, g_row};
+        g_row = 1;                          // No
+        return;
+    }
+    if (row.kind == Row::kYes && g_asked.option == kQuitting) {
+        std::fprintf(stderr, "[pc menu] quit\n");
+        QuitGame();
+        return;
+    }
     if (row.kind == Row::kYes) {
         const PortOption& o = PortOptions()[std::size_t(g_asked.option)];
         o.set(g_asked.value);
@@ -504,10 +523,11 @@ void UpdatePcMenu() {
         Back();
     } else if (g_open) {
         const int rows = int(Shown().size());
-        if (went_down(kUp)) g_row = (g_row + rows - 1) % rows;
-        if (went_down(kDown)) g_row = (g_row + 1) % rows;
-        if (went_down(kLeft)) Change(-1);
-        if (went_down(kRight) || went_down(kAccept)) Change(+1);
+        const bool asked = g_asked.option != -1;            // left and right only move there: no answer by mistake
+        if (went_down(kUp) || (asked && went_down(kLeft))) g_row = (g_row + rows - 1) % rows;
+        if (went_down(kDown) || (asked && went_down(kRight))) g_row = (g_row + 1) % rows;
+        if (!asked && went_down(kLeft)) Change(-1);
+        if ((!asked && went_down(kRight)) || went_down(kAccept)) Change(+1);
     }
     before = now;
     if (g_open != was_open) std::fprintf(stderr, "[pc menu] %s\n", g_open ? "open" : "closed");

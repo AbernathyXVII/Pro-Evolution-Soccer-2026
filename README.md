@@ -12,7 +12,8 @@ Spanish (SLES-53544). What the tools take from it stays on your PC.
 - A launcher asks for your disc image the first time, and for the language. It takes only the right disc, and without it
   the game does not start.
 - Texts and commentary in English, French, German and Spanish. In Italian too, if you also have a disc image of the
-  Italian release (SLES-53545): choose ITALIAN in the launcher, and it copies what it needs from there.
+  Italian release (SLES-53545): choose ITALIAN in the launcher, and it copies what it needs from there. To change the
+  language later, press ESC and choose PES 5: the game's own menus no longer ask for it.
 - Every mode but the network one: single matches, Master League, League, Cup, Training, Edit and the options.
 - 30, 60 or 120 pictures a second at the same game speed, drawn by the graphics card with Vulkan.
 - Wide screens up to 21:9, which show more of the pitch instead of a stretched picture.

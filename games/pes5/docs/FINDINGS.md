@@ -897,10 +897,6 @@ So since 2026-12-29 the game speaks Italian with those two files laid over this 
   0x0039E2E0 (276 pictures). I_TEXT.AFS has 303 entries, as many as E_TEXT.AFS, and 254 are the same bytes. Two pairs are
   the other way round (295 and 296, 299 and 300), as the tables say. The 8,363 texts have the same numbers. The commentary
   has 10,922 entries in each of the five languages, none of them empty.
-- The menu of the languages (bootset.ovl, 0x008B1D30) has four rows, from 0x008B4EE0, 0x008B4EF0 and 0x008B4F00: 0, 1, 2
-  and 4. With Italian chosen in the launcher the first one is Italian's, not English's (`LanguageMenu`, overrides.cpp).
-- An option file has its commentary's language, and loading it sets that (from 0x005FA180). Not to Italian nor from it
-  (`SetLanguage`): the launcher's choice does that alone, so an older save does not bring back the English commentary.
 - The competitions' real names change gender in Italian, and their articles with them ("nel Campionato WEFA" is "nella
   Champions League"): competitions.h has 26 pairs for it, first in its table. One text says Asian Cup where the
   English one says Africa Cup (66:26): that is the disc's own mistake, left as it is.
@@ -910,9 +906,27 @@ So since 2026-12-29 the game speaks Italian with those two files laid over this 
 The first time ITALIAN is chosen the launcher asks for an image of that disc, checks its program and copies the two files
 (323 MB) beside the settings. In the game's panel Italian can be chosen only when they are there.
 
-Seen in Italian: the eight roads to their end, the seven leagues and the seven cups, the museum, the menu of the
-languages to French and back, 16:9, a save made in English and one made in Italian, each opened in both. A match in
-Italian reads its commentary from I_SOUND.AFS alone. Nobody has listened to it yet.
+Seen in Italian: the eight roads to their end, the seven leagues and the seven cups, the museum, 16:9, a save made in
+English and one made in Italian, each opened in both. A match in Italian reads its commentary from I_SOUND.AFS alone.
+Nobody has listened to it yet.
+
+## The game does not ask for the language
+
+It asked in two places, each with the four languages of its disc and never Italian. Since 2026-12-30 it does in neither
+(overrides.cpp): the launcher and the panel (Esc, PES 5, Language) have all five, and a change holds from the next start.
+
+- At every start, before it loads the option file (bootset.ovl, 0x008B1870). The question's step is at 0x008B5500, the
+  row chosen at 0x008B5520 and the rows' languages at 0x008B4EE0: 0, 1, 2 and 4. Step 0 opens its window, and an answer
+  leads to step 4. `LanguageQuestion` writes the language set in the first row and begins at step 4, so what an answer
+  does is still the game's. The start is about five seconds shorter.
+- In OPTIONS, in the last row. 0x00212A90 makes a menu's rows ($a1 their texts, $a3 how many), and there it makes eight.
+  The cursor counts ten, from a table in select.ovl with a byte for each entry of the main menu (0x0090AA00), and skips
+  rows 3 and 8, counted from 0. `MenuRows` takes one from both numbers: with the rows alone, the cursor still went to the
+  one no longer there.
+- An option file has the commentary's language it was saved with, and loading it sets that (from 0x005FA180).
+  `SetLanguage` leaves it out, since nothing in the game could change it back.
+
+A run with PS2HOST_NTSC_FIELDS, as the roads are, still has the question and the row.
 
 ## In the window, at the right speed
 

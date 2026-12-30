@@ -797,10 +797,11 @@ void DrawOverlay(const std::vector<std::string>& lines) {
         return;
     }
     // Text as Windows draws it, sized to the window (a 1080-line screen:
-    // 22-pixel lines), white on a dark panel; a line starting with '>' in
-    // yellow (the one chosen).
+    // 22-pixel lines; at 4K as large as lets them all in the overlay's 720),
+    // white on a dark panel; a line starting with '>' in yellow (the one
+    // chosen).
     const std::uint32_t screen = std::max(480u, g_display->PixelHeight());
-    const int line = std::max(14, int(screen / 48));
+    const int line = std::max(14, std::min(int(screen / 48), 1440 / (2 * int(lines.size()) + 1)));
     HDC dc = CreateCompatibleDC(nullptr);
     HFONT font = CreateFontA(-(line - 4), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, ANSI_CHARSET, OUT_DEFAULT_PRECIS,
                              CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, FIXED_PITCH | FF_MODERN, "Consolas");
