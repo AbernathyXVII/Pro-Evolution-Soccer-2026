@@ -1204,8 +1204,9 @@ the same crest or logo, the one of the first, by name, is taken.
 they were on 2026-12-28, whatever has replaced them since, one every three seconds. Stars for titles won later go, and
 so do the marks (c) and TM, and a name too small to be read. Three leagues' logos come from the disc itself. The mod has
 the 69 crests, and the logos of the menus, of the openings, of Select team and of the museum. What the disc draws with
-a made-up logo or name inside stays: four walls, the award banners, the Champions League's trophy and the relief on its
-cup. For those logos.py takes ready pictures.
+a made-up logo or name inside stays: the Champions League's opening, which is three pictures more (0x4EDB to 0x4EDD),
+four walls, the award banners, the Champions League's trophy, the relief on its cup and the plate on the Europa League's.
+For those logos.py takes ready pictures.
 
 ## A wider picture
 
