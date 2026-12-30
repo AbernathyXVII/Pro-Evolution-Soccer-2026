@@ -34,8 +34,9 @@ Italian is on another disc, SLES-53545. If you have an image of that one too,
 choose ITALIAN: the launcher asks for it once, and copies its texts and commentary
 beside the game.
 
-To change the language later, press Esc, choose PES 5 and then Language: the game
-has it from its next start. Its own menus no longer ask for one.
+To change the language later, press Esc, choose PES 5 and then Language: these
+settings have it at once, the game from its next start. Its own menus no longer ask
+for one.
 
 Alt+Enter switches between a window and fullscreen. For fullscreen as a borderless
 window, press Esc and choose it under Fullscreen. To leave the game, press Esc and
@@ -80,8 +81,10 @@ or off starts the game again, so it asks first. Save before.
 competitions' own, where the disc has made-up ones. The build took them from
 Wikipedia. They belong to the clubs and to the competitions: do not share them.
 
-A mod of your own can have two files, made from your pictures with the tools in the
-source, games/pes5/tools:
+A mod of your own can have these, the first two made from your pictures with the
+tools in the source, games/pes5/tools:
 
   emblems.bin       the clubs' crests (emblems.py)
   logos.bin         the competitions' logos (logos.py)
+  textures\         larger pictures (PNG) for any of the game's textures, each with
+                    the name that PCSX2 gives to that one

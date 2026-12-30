@@ -1,0 +1,52 @@
+"""tools/large.py's names and pictures: python -m unittest games/pes5/tests/test_large.py"""
+
+import os
+import struct
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, "..", "tools")]
+import emblems  # noqa: E402
+import large  # noqa: E402
+from test_emblems import png  # noqa: E402
+
+
+class TestLarge(unittest.TestCase):
+    def test_the_hash(self):
+        """XXH3's own values for its own bytes: with one block of 1024 and with more, whole and not."""
+        value, data = 2654435761, bytearray()
+        for _ in range(2367):
+            data.append(value >> 56)
+            value = value * 11400714785074694797 & large.LOW
+        for size, wanted in ((403, 0xCDEB804D65C6DEA4), (512, 0x617E49599013CB6B), (2048, 0xDD59E2C3A5F038E0),
+                             (2240, 0x6E73A90539CF2948), (2367, 0xCB37AEB9E5D361ED)):
+            self.assertEqual(large.hashed(bytes(data[:size])), wanted, size)
+
+    def test_the_name(self):
+        """The one the game gives to this texture (TexturePackNamesAsPcsx2 in engine/host/tests/host_tests.cpp)."""
+        sent = b"".join(struct.pack("<I", i * 0x9E3779B1 & 0xFFFFFFFF) for i in range(32 * 32))
+        colours = [struct.pack("<I", i * 0x01020304 + 5 & 0xFFFFFFFF) for i in range(256)]
+        palette = b"".join(colours[(i & ~0x18) | (i & 8) << 1 | (i & 16) >> 1] for i in range(256))
+        self.assertEqual(large.texture(sent, palette, 64), "766aa2c60ed376cf-62f45f03aa54a692-00001993")
+
+    def test_the_pictures(self):
+        """A crest fills its texture as the small one does, and one with no more detail than the disc's has none."""
+        with tempfile.TemporaryDirectory() as folder:
+            source, made = os.path.join(folder, "source.png"), os.path.join(folder, "made.png")
+            for side, pixels, club, wide in ((64, 700, True, 512), (32, 700, True, 256), (32, 700, False, 256), (64, 64, True, 0)):
+                with open(source, "wb") as file:
+                    file.write(png(pixels, pixels, lambda x, y: (255, 0, 0, 255)))
+                large.draw(source, side, club, made)
+                self.assertEqual(os.path.exists(made), bool(wide))
+                if wide:
+                    with open(made, "rb") as file:
+                        width, height, rgba = emblems.read_png(file.read())
+                    os.remove(made)
+                    self.assertEqual((width, height, rgba[4 * (wide * wide // 2 + wide // 2):][:4]), (wide, wide, b"\xFF\0\0\x80"))
+                    self.assertEqual(rgba[4 * (wide * wide // 2 + 1) + 3], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -108,6 +108,10 @@ public:
 
     /* Fullscreen (the desktop's resolution) or a window. */
     virtual void SetFullscreen(bool on) { (void)on; }
+    /* Shows the window, hidden until then: once it is as the settings want
+       it. One shown first and made fullscreen after leaves its frame drawn on
+       the screen, up to the first picture. */
+    virtual void Show() {}
     /* Fullscreen as a window without borders, as large as the screen: at the
        desktop's own refresh, and the driver never gives it the screen alone.
        Another window comes over it at once. Taken now if fullscreen. */

@@ -144,6 +144,7 @@ public:
                         std::uint64_t due_ns) override;
     bool Pump() override;
     void SetFullscreen(bool on) override;
+    void Show() override { SDL_ShowWindow(window_); }
     bool Fullscreen() const override;
     void SetVsync(bool on) override;
     bool TakeCapture() override {
@@ -575,7 +576,7 @@ bool VulkanDisplay::Init(const char* title, int width, int height) {
                      gamepads);
     }
     if (!Check(volkInitialize(), "volkInitialize (is there a Vulkan driver?)")) return false;
-    window_ = SDL_CreateWindow(title, width, height, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
+    window_ = SDL_CreateWindow(title, width, height, SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIDDEN);
     if (!window_) {
         error_ = std::string("SDL_CreateWindow: ") + SDL_GetError();
         return false;

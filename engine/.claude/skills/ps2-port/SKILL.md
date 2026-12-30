@@ -168,8 +168,8 @@ beside the settings, PCSX2's XXH3 names, DDS kept block-compressed on the GPU,
 Tab toggles; scripted runs never load one - test with `PS2HOST_TEXTURE_PACK`
 and `--real-time-from`; `PS2HOST_TEXTURE_DUMP=<folder>` writes each texture
 once, named as a pack file for it would be), the game's own replacements at
-run time (`texture_pack::SetOverride`: a PNG by a texture's pack name, drawn
-with or without a pack), the device the player last used
+run time (`texture_pack::SetOverride`: a PNG or a file by a texture's pack
+name, drawn with or without a pack), the device the player last used
 (`LastInputDevice`: keyboard or controller).
 Per game: a settings menu inside the game's own menus where one can be hooked,
 widescreen (the game's camera and its 2D, with per-element anchors - Burnout

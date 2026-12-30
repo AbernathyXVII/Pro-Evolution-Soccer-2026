@@ -148,17 +148,23 @@ def glossy(whole: tuple, width: int, height: int, ball: bool, reach: int) -> tup
     return width, height, bytes(out)
 
 
-def opening(logo: tuple, pieces: tuple) -> dict:
-    """Its four pictures: the ball, large and small, the logo, and the pieces: the name's two shadows and a plate."""
+def opening(logo: tuple, pieces: tuple) -> tuple:
+    """Its four pictures: the ball, large and small, the logo, and the pieces: the name's two shadows and a plate. Then the
+    last three again, four times as large."""
     arch = cut(logo, *ARCH)
     left, top, right, bottom = bounds(arch)
     shape = (right - left) / (bottom - top)
     ball, arch = glossy(cut(logo, *BALL), 500, 508, True, 5), glossy(arch, 460, round(460 / shape), False, 3)
     wide = round(29 * shape * 6 / 7)                        # the game's 512 x 448 fill a 4:3 screen
-    plate = arch, 64 - wide // 2, 98, wide, 29
-    return {"4EDD": together(512, [(ball, 6, 2, 500, 508)]), "4EDC": together(128, [(ball, 11, 1, 105, 126)]),
-            "4EDB": together(128, [plate], pieces[2][:4 * 128 * 90]),
-            "Champions League 128": together(128, [(ball, 22, 1, 82, 95), plate])}
+
+    def small(times: int) -> dict:
+        def part(what: tuple, *where) -> tuple:
+            return what, *(times * number for number in where)
+        side, plate = 128 * times, part(arch, 64 - wide // 2, 98, wide, 29)
+        shadows = b"".join(bytes(map(round, colour)) for colour in resized(pieces, side, 90 * times, (0, 0, 128, 90)))
+        return {"4EDC": together(side, [part(ball, 11, 1, 105, 126)]), "4EDB": together(side, [plate], shadows),
+                "Champions League 128": together(side, [part(ball, 22, 1, 82, 95), plate])}
+    return {"4EDD": together(512, [(ball, 6, 2, 500, 508)]), **small(1)}, small(4)
 
 
 # The walls of the Master League
@@ -379,10 +385,12 @@ def plate(data: bytes) -> dict:
     return {"73F5 " + number: (width, height, bytes(out))}
 
 
-def pictures(disc, logo: dict) -> dict:
-    """{the name logos.py knows it by: the picture}, with the logos there are: {competition: its picture}."""
+def pictures(disc, logo: dict) -> tuple:
+    """{the name logos.py knows it by: the picture}, with the logos there are: {competition: its picture}. Then those that
+    large.py can't enlarge, four times the disc's."""
     out = {**walls(disc, logo), **banners(), **trophy(entry(disc, "0_TEXT.AFS", 106)),
            **plate(entry(disc, "0_TEXT.AFS", 725))}
-    if "Champions League" in logo:
-        out.update(opening(logo["Champions League"], picture(entry(disc, "E_TEXT.AFS", 229), 0x4EDB)[0]))
-    return out
+    if "Champions League" not in logo:
+        return out, {}
+    first, large = opening(logo["Champions League"], picture(entry(disc, "E_TEXT.AFS", 229), 0x4EDB)[0])
+    return {**out, **first}, large

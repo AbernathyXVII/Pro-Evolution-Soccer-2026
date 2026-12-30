@@ -176,6 +176,7 @@ if(MSVC)
         target_link_options(ps2rt PUBLIC /opt:lldltojobs=${PS2HOST_LTO_JOBS})
     endif()
     target_compile_options(ps2host PRIVATE /Z7)     # symbols for --sample, as the ports'
+    set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/src/pc_menu.cpp PROPERTIES COMPILE_OPTIONS /utf-8)  # its words
     target_compile_options(ps2rt PRIVATE /Z7)
     target_link_libraries(ps2host PRIVATE dbghelp winmm)  # ...which resolves them; 1 ms sleeps
 endif()

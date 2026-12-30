@@ -55,6 +55,7 @@ int main(int, char**) {
         return 1;
     }
     std::printf("display: %s\n", display->Describe().c_str());
+    display->Show();
     const std::uint32_t w = 640, h = 448;
     std::vector<std::uint32_t> pixels(std::size_t(w) * h);
     int frames = 0;

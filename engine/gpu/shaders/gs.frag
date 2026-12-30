@@ -264,6 +264,12 @@ vec4 ReplacedLevel(vec2 r, int n, bool linear) {
 // footprint's long axis, as SampleModern takes them.
 vec4 ReplacedSample(vec2 r, vec2 dx, vec2 dy) {
     const uint m = p.bilinear;
+    // The game's own has no smaller levels, so it is never soft: nor is this,
+    // half a level finer than its footprint.
+    if ((m & 2u) == 0u) {
+        dx *= 0.7071;
+        dy *= 0.7071;
+    }
     const int last = int((p.tex_format >> 9) & 7u);
     const uint forced = (p.blend_ops >> 25) & 3u;
     const float lx = length(dx), ly = length(dy);

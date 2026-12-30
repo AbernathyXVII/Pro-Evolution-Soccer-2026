@@ -1,7 +1,8 @@
 /*
  * Mods: the folders in "mods", in the folder that holds the memory card's. Each is a row of the settings panel's page
  * Mods, off until the player turns it on there; that starts the game again, so what a mod has is read once. It may have
- * the clubs' crests (clubs.h) and the competitions' logos (logos.h).
+ * the clubs' crests (clubs.h), the competitions' logos (logos.h) and, in "textures", a picture for any texture of the
+ * game's, by the name PCSX2 gives that one (ps2host/texture_pack.h).
  */
 
 #pragma once
@@ -9,6 +10,7 @@
 #include "ps2host/mc2.h"
 #include "ps2host/run.h"
 #include "ps2host/settings.h"
+#include "ps2host/texture_pack.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -46,8 +48,11 @@ inline void Find() {
                         [key] { return int(ps2host::SettingOn(key)); },
                         [key](int on) { ps2host::SetSettingOn(key, on != 0); }, false, true});
     }
+    for (auto folder = g_on.rbegin(); folder != g_on.rend(); ++folder)      // the last one given is the one drawn
+        for (const auto& file : fs::directory_iterator(*folder / "textures", none))
+            ps2host::texture_pack::SetOverride(file.path().stem().u8string(), file.path());
     if (rows.empty())
-        rows.push_back({"Mods", "Installed", "A mod is a folder inside 'mods', beside the game", {"NONE"},
+        rows.push_back({"Mods", "Installed", "A mod is a folder inside 'mods', beside the game", {"NO MODS"},
                         [] { return 0; }, [](int) {}});
     ps2host::AddPortOptions(rows);
 }

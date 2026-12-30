@@ -16,6 +16,7 @@
 #include "frame_rate.h"
 #include "logos.h"
 #include "mods.h"
+#include "panel_words.h"
 #include "widescreen.h"
 
 #include "ps2host/disc.h"
@@ -226,9 +227,10 @@ void RegisterGameOverrides() {
     // replies for its data-bearing audio requests.
     ps2host::iop::RunModule("unnamed-66303");
     ps2host::AddPortOptions({
-        {"PES 5", "Language", "The texts and the commentary, from the next start.",
+        {"PES 5", "Language", "The game's texts and commentary, from the next start",
          {"ENGLISH", "FRENCH", "GERMAN", "ITALIAN", "SPANISH"}, StartupLanguage, SetStartupLanguage, true},
     });
+    ps2host::SetPanelLanguage(StartupLanguage, {std::begin(kPanelWords), std::end(kPanelWords)});
     ps2host::SetFastLoadingDefault(true);       // every scripted run has read the disc this fast
     // The GPU's whole shader with each blend PES 5 draws with (gpu_pipelines.txt after every mode): made from the
     // start, they stand in for a draw's own, so a new PC's first match waits for none of them.

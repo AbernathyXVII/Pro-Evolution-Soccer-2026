@@ -119,7 +119,8 @@ files from it (`TakeFromDisc`), for the port to lay over the game's own
 the executable, and the game starts straight away after that, unless the
 panel's Launcher is "At every start". It runs on the GPU with its saves in
 `save/` there (or under that file's `save_directory`), in a window with sound
-and no time limit. It is a windowed program, so no console opens beside it:
+and no time limit; the window appears once it is as large as the settings say.
+It is a windowed program, so no console opens beside it:
 started from a terminal it writes to that one, and started with no arguments
 to a log named after it (`burnout3.log`), which an error message points to.
 
@@ -129,9 +130,11 @@ engine's PC settings panel over
 any game (`host/src/pc_menu.cpp`): resolution, aspect ratio, fullscreen (or a
 borderless window), v-sync, frame pacing, the volume and the texture pack,
 applied at once and saved in `pc_settings.ini`; the game gets no input while it
-is open. Its last row, Quit game, ends the program after a question (in
-Italian). A port can also put its settings in the game's own menus (Burnout 3's
-PC SETTINGS).
+is open. Its last row, Quit game, ends the program after a question. It is in
+English, or in the language a port says it speaks (`SetPanelLanguage`, run.h:
+French, German, Italian and Spanish), with that port's words for its own rows.
+A port can also put its settings in the game's own menus (Burnout 3's PC
+SETTINGS).
 
 The window's title is game.json's `title`. The executable's icon (the
 window's and the taskbar's too) is the port's own, `port/icon.ico` - original

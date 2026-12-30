@@ -814,6 +814,12 @@ void TexturePackNamesAsPcsx2() {
     const std::uint64_t tex0 = 0x100 | 2ull << 14 | 0x14ull << 20 | 6ull << 26 | 6ull << 30 | 3ull << 56;
     const texture_pack::Name name = texture_pack::NameOf(memory, tex0, 0, 0, clut);
     Check(name.Text() == "c7671cbbc91ae787-c31b5682050eba5e-00001994", "a 4-bit texture's PCSX2 name");
+    // An 8-bit one as games send it, in 32-bit pixels, half as wide and as high.
+    for (std::uint32_t i = 0; i < 32 * 32; ++i)
+        memory.Write(0, 1, i % 32, i / 32, ps2host::gs::PSMCT32, i * 0x9E3779B1u);
+    const std::uint64_t sent = 2ull << 14 | 0x13ull << 20 | 6ull << 26 | 6ull << 30;
+    Check(texture_pack::NameOf(memory, sent, 0, 0, clut).Text() == "766aa2c60ed376cf-62f45f03aa54a692-00001993",
+          "an 8-bit texture's");
     // A pack's files by name, in a folder of their own: the forms PCSX2 reads.
     namespace fs = std::filesystem;
     const fs::path dir = fs::temp_directory_path() / "ps2host_texture_pack_test";
@@ -837,6 +843,30 @@ void TexturePackNamesAsPcsx2() {
         texture_pack::Find(name, &pending);
     }
     texture_pack::Open("");
+    // A game's own file, with no pack: 2 x 1, its alpha as the file has it.
+    const unsigned char png[] = {
+        0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 0, 2, 0, 0, 0, 1, 8, 6, 0, 0, 0,
+        0xF4, 0x22, 0x7F, 0x8A, 0x00, 0x00, 0x00, 0x14, 0x49, 0x44, 0x41, 0x54, 0x78, 0x01, 0x01, 0x09, 0x00, 0xF6,
+        0xFF, 0x00, 0x01, 0x02, 0x03, 0x80, 0x09, 0x08, 0x07, 0x40, 0x03, 0x3B, 0x00, 0xDF, 0xF6, 0x95, 0xFD, 0xD1,
+        0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    };
+    if (std::FILE* f = std::fopen((dir / "own.png").string().c_str(), "wb")) {
+        std::fwrite(png, 1, sizeof png, f);
+        std::fclose(f);
+    }
+    texture_pack::Name mine;
+    mine.texture = 0x9A;
+    mine.bits = 0x1993;
+    Check(texture_pack::SetOverride(mine.Text(), dir / "own.png") && texture_pack::Wanted(mine.bits), "a file for a texture");
+    std::shared_ptr<const texture_pack::Image> own = texture_pack::Find(mine, &pending);
+    for (int i = 0; i < 200 && pending; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        own = texture_pack::Find(mine, &pending);
+    }
+    Check(own && own->width == 2 && own->height == 1 && own->levels == 2 && own->data[3] == 0x80 && own->data[4] == 9,
+          "a game's own file is read in the background, whatever the pack");
+    texture_pack::ClearOverrides();
+    Check(!texture_pack::Active() && !texture_pack::Find(mine, &pending) && !pending, "and gone when cleared");
     std::error_code ignored;
     fs::remove_all(dir, ignored);
 }

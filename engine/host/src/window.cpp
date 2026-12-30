@@ -458,6 +458,7 @@ bool OpenWindow(const wchar_t* title, int width, int height) {
         g_display->SetKeepRefresh(Setting("frame_rate", "60") == "display" || SettingOn("vrr"));
         g_display->SetBorderless(SettingOn("borderless"));
         if (SettingOn("fullscreen")) g_display->SetFullscreen(true);
+        g_display->Show();
         ApplyCursorArt();
         g_display->SetPresentObserver([](std::uint64_t due_ns, std::uint64_t shown_ns, bool dropped) {
             // Shown on the display's own thread (its lane named so); dropped

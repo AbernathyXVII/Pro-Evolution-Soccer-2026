@@ -61,6 +61,16 @@ def read_png(data: bytes) -> tuple:
     return width, height, bytes(out)
 
 
+def write_png(path: str, picture: tuple) -> None:
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    width, height, rgba = picture
+    rows = b"".join(b"\0" + rgba[4 * width * y:4 * width * (y + 1)] for y in range(height))
+    with open(path, "wb") as file:
+        file.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+                   + chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b""))
+
+
 def bounds(picture: tuple) -> tuple:
     """(left, top, right, bottom) of what is drawn in it."""
     width, height, rgba = picture

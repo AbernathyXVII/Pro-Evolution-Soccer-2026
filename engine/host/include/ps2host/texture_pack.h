@@ -21,6 +21,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -87,6 +88,9 @@ std::shared_ptr<const Image> Find(const Name& name, bool* pending);
    not decoded again. False for a name or PNG that cannot be read. Each
    change bumps Generation. */
 bool SetOverride(const std::string& name, const std::uint8_t* png, std::size_t bytes);
+/* A file (.png or .dds) for it instead, read as a pack's is: in the
+   background, the first time the texture is drawn. */
+bool SetOverride(const std::string& name, const std::filesystem::path& file);
 /* An override a game draws itself: its pixels (RGBA8 as a PNG's, rows top
    down, alpha as the GS's) as an image, its smaller levels made - kept to
    use (SetOverride below) as often as the game likes, no work again. */

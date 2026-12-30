@@ -601,6 +601,7 @@ struct Pack {
     struct File {
         std::filesystem::path path;
         u64 id = 0;                     // the renderer's name for its image (UploadReplacement)
+        bool own = false;               // an override's, no part of the pack in the folder
     };
     std::unordered_map<Name, File, NameHash> files;
     struct Kept {
@@ -626,6 +627,22 @@ struct Pack {
         wake.notify_all();
         for (std::thread& reader : readers)
             if (reader.joinable()) reader.join();
+    }
+
+    // Under the lock, when it has files.
+    void StartReaders() {
+        if (!readers.empty()) return;
+        const unsigned cores = std::thread::hardware_concurrency();
+        const unsigned n = cores >= 8 ? 3 : cores >= 4 ? 2 : 1;
+        for (unsigned i = 0; i < n; ++i)
+            readers.emplace_back([this] {
+#ifdef _WIN32
+                // Below the game's threads: a view's new files a moment
+                // later, never the game's work.
+                SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#endif
+                Read();
+            });
     }
 
     void Read() {
@@ -690,7 +707,8 @@ std::size_t Open(const std::string& directory) {
     std::size_t count = 0;
     {
         std::lock_guard<std::mutex> hold(pack.lock);
-        pack.files.clear();
+        for (auto file = pack.files.begin(); file != pack.files.end();)
+            file = file->second.own ? std::next(file) : pack.files.erase(file);
         const fs::path root = fs::u8path(directory);
         if (fs::is_directory(root, error)) {
             for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, error), end;
@@ -702,23 +720,11 @@ std::size_t Open(const std::string& directory) {
                 if (ext != ".dds" && ext != ".png") continue;
                 Name name;
                 if (!ParseName(it->path().stem().string(), &name)) continue;
-                pack.files.emplace(name, Pack::File{it->path(), pack.files.size() + 1});    // the first found, as PCSX2
+                // The first found, as PCSX2.
+                count += pack.files.emplace(name, Pack::File{it->path(), count + 1}).second;
             }
         }
-        count = pack.files.size();
-        if (count && pack.readers.empty()) {
-            const unsigned cores = std::thread::hardware_concurrency();
-            const unsigned n = cores >= 8 ? 3 : cores >= 4 ? 2 : 1;
-            for (unsigned i = 0; i < n; ++i)
-                pack.readers.emplace_back([&pack] {
-#ifdef _WIN32
-                    // Below the game's threads: a view's new files a moment
-                    // later, never the game's work.
-                    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-#endif
-                    pack.Read();
-                });
-        }
+        if (count) pack.StartReaders();
     }
     g_count = count;
     ++g_generation;
@@ -761,7 +767,7 @@ namespace {
 
 struct Overrides {
     std::mutex lock;
-    std::unordered_map<Name, std::shared_ptr<const Image>, NameHash> images;
+    std::unordered_map<Name, std::shared_ptr<const Image>, NameHash> images;    // null: a file's, the pack's readers read it
     std::unordered_map<const void*, std::shared_ptr<const Image>> decoded;     // by the PNG's address
     u64 next_id = 1ull << 40;           // past any pack file's id
 };
@@ -807,6 +813,19 @@ bool SetOverride(const std::string& text, const std::uint8_t* png, std::size_t b
     auto found = o.images.find(name);
     if (found != o.images.end() && found->second == image) return true;
     o.images[name] = image;
+    IndexOverrides(o);
+    return true;
+}
+
+bool SetOverride(const std::string& text, const std::filesystem::path& file) {
+    Name name;
+    if (!ParseName(text, &name)) return false;
+    Pack& pack = ThePack();
+    Overrides& o = TheOverrides();
+    std::scoped_lock hold(pack.lock, o.lock);
+    pack.files[name] = {file, o.next_id++, true};
+    pack.StartReaders();
+    o.images[name] = nullptr;
     IndexOverrides(o);
     return true;
 }
@@ -858,21 +877,25 @@ bool Wanted(u32 bits) {
 
 std::shared_ptr<const Image> Find(const Name& name, bool* pending) {
     *pending = false;
+    bool own = false;
     if (g_any_override) {
         Overrides& o = TheOverrides();
         std::lock_guard<std::mutex> hold(o.lock);
         auto found = o.images.find(name);
-        if (found != o.images.end()) return found->second;
+        own = found != o.images.end();
+        if (own && found->second) return found->second;
     }
-    if (g_count == 0 || !g_enabled) return nullptr;
+    if (!own && (g_count == 0 || !g_enabled)) return nullptr;
     Pack& pack = ThePack();
     std::lock_guard<std::mutex> hold(pack.lock);
+    const auto file = pack.files.find(name);
+    if (file == pack.files.end() || (file->second.own && !own)) return nullptr;
     auto kept = pack.kept.find(name);
     if (kept != pack.kept.end()) {
         pack.lru.splice(pack.lru.begin(), pack.lru, kept->second.lru);
         return kept->second.image;
     }
-    if (pack.failed.count(name) || !pack.files.count(name)) return nullptr;
+    if (pack.failed.count(name)) return nullptr;
     *pending = true;
     if (pack.queued.insert(name).second) {
         pack.queue.push_back(name);

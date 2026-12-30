@@ -928,6 +928,9 @@ It asked in two places, each with the four languages of its disc and never Itali
 
 A run with PS2HOST_NTSC_FIELDS, as the roads are, still has the question and the row.
 
+The panel is in the language chosen there too, from the moment it is chosen: its own texts are in pc_menu_words.h, in the
+engine, and this port's in panel_words.h. The launcher's window is in English.
+
 ## In the window, at the right speed
 
 SetGsCrt (syscall 2) says which television the program draws for: mode 3 is PAL, 2 NTSC. Until
@@ -958,7 +961,8 @@ way, "Match start" to the kick-off takes 21.6 seconds instead of 24.8.
 
 Since 2026-12-26 a double click opens the Vulkan window and the GPU draws the GS (`--window --gpu
 --audio`, engine/docs/GPU.md). Without a Vulkan driver the log says so, and the window is GDI's and the
-drawing the software renderer's, as before.
+drawing the software renderer's, as before. In real time the opening film stays black there: seen on 2026-12-30, not
+looked into.
 
 The software renderer could not keep up with the close-ups before the kick-off, up to 140 ms a frame, and
 the sound ran dry 5 to 19 times there. Now the window shows 50 pictures a second from the first logo into
@@ -1244,14 +1248,33 @@ only where a logo is.
 
 A mod is a folder in `mods`, beside the save folder, and the settings panel's page Mods has a row for each (mods.h). It
 is off until the player turns it on: `mod.<its name>` in pc_settings.ini. What it has is read once, so the panel asks,
-and on a yes the program starts again. Two things can be in it, emblems.bin and logos.bin. If two mods that are on have
-the same crest or logo, the one of the first, by name, is taken.
+and on a yes the program starts again. Three things can be in it: emblems.bin, logos.bin and `textures`, a folder of PNGs
+that the graphics card draws instead of the game's textures, each by the name PCSX2 gives to that one. If two mods that
+are on have the same crest, logo or texture, the one of the first, by name, is taken.
 
 "Official crests and logos" is the one mod the repository has, and it has its list, not its pictures
 (tools/crests_mod.py): where each crest and logo of 2005 is on Wikipedia. build.py runs it last. It takes the files as
 they were on 2026-12-28, whatever has replaced them since, one every three seconds. Stars for titles won later go, and
 so do the marks (c) and TM, and a name too small to be read. Three leagues' logos come from the disc itself. A mod's
-folder that is there already is left alone: without it the next build makes it again.
+folder that has its `textures` already is left alone: without them the next build makes it again.
+
+### Finer than the disc's
+
+A crest is 64 x 64 on the disc, and 32 x 32 where it is smallest. On a 1440 line screen the large one of Select team covers
+about 250 rows, so it was four times too coarse. Since 2026-12-30 the mod has each crest and logo again, 512 x 512
+(large.py), and 256 x 256 for those of 32.
+
+- The game goes on loading the small one. When the graphics card is about to draw it, the bridge finds the large one by
+  the small one's name: the hashes of its blocks in the GS's memory and of its palette, as PCSX2 makes them. large.py
+  computes that name from the mod's own emblems.bin and logos.bin, so a crest made again in another way has its own.
+- A file is read the first time its texture is drawn, by a thread beside the game's: the small one is seen until then.
+- The card draws from the level nearest to the size on the screen, half a level finer (gs.frag, `ReplacedSample`).
+  Without that half, at the PS2's own resolution the large ones were softer than the small.
+- The Champions League's opening is drawn again too, at four times its size (redrawn.py). The Master League's walls, the
+  award banners, the trophies and the national teams' flags are as they were.
+- A crest is as fine as its picture on Wikipedia. Five are small there: Hannover 96's (150 pixels), the FA Cup's, the Copa
+  del Rey's, the KNVB Beker's and the Eerste Divisie's.
+- The clubs that the disc has a licence for have its own crests, 64 x 64, and so do Serie A, the Eredivisie and LaLiga.
 
 What the disc draws with a made-up logo or name inside is drawn again on the player's own disc's:
 

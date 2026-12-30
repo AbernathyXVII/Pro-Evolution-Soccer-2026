@@ -11,7 +11,8 @@
  * A port's own settings (AddPortOptions) follow as pages, each row opening
  * one: its options, then Back. One that is read only as the game starts asks
  * first, and starts it again. Quit game, under Close, asks first too, and ends
- * the program. A port without controls of its own has
+ * the program. The texts are in the language the port says (SetPanelLanguage,
+ * pc_menu_words.h). A port without controls of its own has
  * Controller and Keyboard pages: each DualShock 2 input, respectively
  * associated with a controller button or a key (bindings.h's GameController
  * and GameKeys).
@@ -26,6 +27,7 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -34,6 +36,8 @@
 #include "ps2host/run.h"
 #include "ps2host/settings.h"
 #include "ps2host/texture_pack.h"
+
+#include "pc_menu_words.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -64,6 +68,18 @@ constexpr int kKeyRows[] = {bindings::kUp,     bindings::kDown, bindings::kLeft,
                             bindings::kL3,     bindings::kR3,   bindings::kStart,  bindings::kSelect};
 
 std::vector<PortOption> g_port_options;
+
+int (*g_language)() = nullptr;            // SetPanelLanguage's, and what it said as the panel is drawn
+int g_speaks = 0;
+std::vector<PanelWords> g_words(std::begin(kPanelWords), std::end(kPanelWords));
+
+/* A text of the panel in its language. */
+std::string Say(const std::string& english) {
+    if (g_speaks > 0)
+        for (const PanelWords& text : g_words)
+            if (english == text[0]) return text[std::size_t(g_speaks)];
+    return english;
+}
 
 /* The ports' pages, in the order first named. */
 std::vector<std::string> Pages() {
@@ -228,20 +244,37 @@ std::vector<Row> Shown() {
     return rows;
 }
 
-std::string Padded(const std::string& label) {
-    return label + std::string(std::size_t(20) - std::min<std::size_t>(19, label.size()), ' ');
+/* A row that has a value: its label, 20 characters wide (UTF-8's bytes after a character's first are none). */
+std::string Valued(const std::string& english, const std::string& value) {
+    const std::string label = Say(english);
+    const auto wide = std::count_if(label.begin(), label.end(), [](char c) { return (c & 0xC0) != 0x80; });
+    return label + std::string(std::size_t(20 - std::min<std::ptrdiff_t>(19, wide)), ' ') + "< " + value + " >";
+}
+
+/* A key: one with a sign by what it types on the player's own keyboard, where VK_OEM_1 may be ';' or an accented letter. */
+std::string KeyShown(int vk) {
+#ifdef _WIN32
+    const wchar_t sign = vk >= VK_OEM_1 ? wchar_t(MapVirtualKeyW(UINT(vk), MAPVK_VK_TO_CHAR) & 0xFFFF) : 0;
+    if (sign) return std::filesystem::path(std::wstring(1, sign)).u8string();
+#endif
+    const char* name = vk ? bindings::KeyName(vk) : nullptr;
+    return Say(name ? name : "NONE");
 }
 
 void Draw(bool force = false) {
-    std::vector<std::string> lines = {g_page == kController ? "PC SETTINGS > Controller   (ESC closes)"
-                                      : g_page == kKeyboard ? "PC SETTINGS > Keyboard   (ESC closes)"
-                                      : g_page < 0           ? "PC SETTINGS   (ESC closes)"
-                                      : "PC SETTINGS > " + Pages()[std::size_t(g_page)] + "   (ESC closes)"};
+    g_speaks = g_language ? g_language() : 0;
+    const std::string page = g_page == kController ? "Controller"
+                             : g_page == kKeyboard ? "Keyboard"
+                             : g_page < 0          ? ""
+                                                   : Pages()[std::size_t(g_page)];
+    std::vector<std::string> lines = {Say("PC SETTINGS") + (page.empty() ? "" : " > " + Say(page)) + "   " +
+                                      Say("(ESC closes)")};
     const bool quitting = g_asked.option == kQuitting;
-    if (quitting) lines = {"Vuoi veramente chiudere il gioco?"};        // a window of its own, in Italian as asked
+    if (quitting) lines = {Say("Do you really want to quit the game?")};        // a window of its own
     if (g_asked.option >= 0) {
         const PortOption& o = PortOptions()[std::size_t(g_asked.option)];
-        lines.push_back("  Turn " + o.name + " " + o.values[std::size_t(g_asked.value)] + "?");
+        std::string question = Say("Turn %s " + o.values[std::size_t(g_asked.value)] + "?");
+        lines.push_back("  " + question.replace(question.find("%s"), 2, Say(o.name)));
     }
     const std::vector<Row> rows = Shown();
     std::string help;
@@ -249,35 +282,33 @@ void Draw(bool force = false) {
         std::string text;
         const Row& row = rows[std::size_t(r)];
         if (row.kind == Row::kNo || row.kind == Row::kYes) {
-            text = row.kind == Row::kNo ? "No" : quitting ? u8"S\u00EC" : "Yes, restart the game";
-            help = quitting ? "Quello che non hai salvato va perso" : "Anything not saved will be lost";
+            text = Say(row.kind == Row::kNo ? "No" : quitting ? "Yes" : "Yes, restart the game");
+            help = "Anything not saved will be lost";
         } else if (row.kind == Row::kLast) {
-            text = g_page == -1 ? "Close" : "Back";
+            text = Say(g_page == -1 ? "Close" : "Back");
         } else if (row.kind == Row::kQuit) {
-            text = "Quit game";
+            text = Say("Quit game");
         } else if (row.kind == Row::kPage) {
-            text = Pages()[std::size_t(row.index)] + "  >";
+            text = Say(Pages()[std::size_t(row.index)]) + "  >";
         } else if (row.kind == Row::kControllerLink) {
-            text = "Controller  >";
+            text = Say("Controller") + "  >";
         } else if (row.kind == Row::kController) {
             const int button = bindings::GameController().physical[row.index];
-            text = Padded(bindings::ButtonName(row.index, bindings::Style::kPlayStation)) +
-                   "< " + bindings::ButtonName(button, bindings::Style::kXbox) + " >";
+            text = Valued(bindings::ButtonName(row.index, bindings::Style::kPlayStation),
+                          Say(bindings::ButtonName(button, bindings::Style::kXbox)));
             if (r == g_row) help = "Left/Right choose the controller button";
         } else if (row.kind == Row::kKeyLink) {
-            text = "Keyboard  >";
+            text = Say("Keyboard") + "  >";
         } else if (row.kind == Row::kKey) {
-            const int vk = bindings::GameKeys().physical[row.index];
-            const char* key = vk ? bindings::KeyName(vk) : nullptr;
-            text = Padded(bindings::ButtonName(row.index, bindings::Style::kPlayStation)) +
-                   (g_binding == row.index ? std::string("< press a key, Esc leaves it >")
-                                           : "< " + std::string(key ? key : "NONE") + " >");
+            text = Valued(bindings::ButtonName(row.index, bindings::Style::kPlayStation),
+                          g_binding == row.index ? Say("press a key, Esc leaves it")
+                                                 : KeyShown(bindings::GameKeys().physical[row.index]));
             if (r == g_row) help = "Enter, then the key for it";
         } else if (row.kind == Row::kOption) {
             const PortOption& o = PortOptions()[std::size_t(row.index)];
             const int now = o.now ? o.now() : 0;
             const std::string shown = now >= 0 && now < int(o.values.size()) ? o.values[std::size_t(now)] : "?";
-            text = Padded(o.name) + "< " + shown + " >";
+            text = Valued(o.name, Say(shown));
             if (r == g_row) help = o.help;
         } else {
             const Choice& c = Choices()[std::size_t(row.index)];
@@ -285,13 +316,13 @@ void Draw(bool force = false) {
             std::string shown = now;
             for (std::size_t i = 0; i < c.values.size(); ++i)
                 if (c.values[i] == now) shown = c.shown[i];
-            text = std::string(c.label) + std::string(16 - std::min<std::size_t>(15, std::string(c.label).size()), ' ') +
-                   "< " + shown + " >";
+            const std::string label = c.label;                  // the spaces that end one tell it from another row's
+            text = Valued(label.substr(0, label.find_last_not_of(' ') + 1), Say(shown));
         }
         lines.push_back((r == g_row ? "> " : "  ") + text);
     }
     lines.push_back("");
-    lines.push_back(help.empty() ? "Up/Down choose, Left/Right change" : help);
+    lines.push_back(Say(help.empty() ? "Up/Down choose, Left/Right change" : help));
     static std::vector<std::string> shown;
     if (force || lines != shown) SetWindowOverlay(lines);     // drawn again only when it changes
     shown = lines;
@@ -439,6 +470,11 @@ void AddPortOptions(const std::vector<PortOption>& options) {
     g_port_options.insert(g_port_options.end(), options.begin(), options.end());
 }
 const std::vector<PortOption>& PortOptions() { return g_port_options; }
+
+void SetPanelLanguage(int (*language)(), const std::vector<PanelWords>& words) {
+    g_language = language;
+    g_words.insert(g_words.end(), words.begin(), words.end());
+}
 
 std::vector<PcSetting> PcSettings() {
     std::vector<PcSetting> settings;

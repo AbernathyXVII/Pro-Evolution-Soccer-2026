@@ -104,7 +104,7 @@ class TestCrestsMod(unittest.TestCase):
         def drawn(disc, logo):
             self.assertEqual(sorted(name for name in logo if "Champions " in name),
                              ["Champions League", "Champions League 64"])
-            return {"4F01": (64, 64, bytes((0, 255, 0, 255)) * 64 * 64)}
+            return {"4F01": (64, 64, bytes((0, 255, 0, 255)) * 64 * 64)}, {"Champions League 128": (8, 8, bytes(256))}
 
         def cup(models):
             self.assertEqual(models, struct.pack("<3I", 0, 0, 12))
@@ -126,7 +126,7 @@ class TestCrestsMod(unittest.TestCase):
             for _ in range(2):
                 self.assertEqual(crests_mod.main("image", folder), 0)
             self.assertEqual(image.call_count, 1)
-            self.assertEqual(sorted(os.listdir(mod)), ["emblems.bin", "logos.bin"])
+            self.assertEqual(sorted(os.listdir(mod)), ["emblems.bin", "logos.bin", "textures"])
             self.assertEqual(os.path.getsize(os.path.join(mod, "emblems.bin")), 69 * (4 + 4096 + 1024 + 1024 + 1024))
             with open(os.path.join(mod, "logos.bin"), "rb") as file:
                 data = file.read()

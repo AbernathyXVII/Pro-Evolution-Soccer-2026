@@ -6,6 +6,7 @@
 #ifndef PS2HOST_RUN_H
 #define PS2HOST_RUN_H
 
+#include <array>
 #include <atomic>
 #include <map>
 #include <string>
@@ -514,6 +515,20 @@ struct PortOption {
 };
 void AddPortOptions(const std::vector<PortOption>& options);
 const std::vector<PortOption>& PortOptions();
+/* The panel's texts in the game's language: `language` says which of the five
+   of PanelWords (English, the one the code has, French, German, Italian,
+   Spanish), asked at each drawing; English when none is set. `words` are the
+   port's own, its pages', names' and values' (the launcher has them in
+   English); a text that is not among them shows as it is. */
+using PanelWords = std::array<const char*, 5>;
+template <std::size_t N>
+constexpr bool InEveryLanguage(const PanelWords (&words)[N]) {
+    for (const PanelWords& text : words)
+        for (const char* said : text)
+            if (!said) return false;
+    return true;
+}
+void SetPanelLanguage(int (*language)(), const std::vector<PanelWords>& words);
 /* A port's EXIT GAME: the run ends as when the window is closed. */
 void QuitGame();
 /* The same, and the program starts again (main.cpp; one a player started, not

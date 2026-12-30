@@ -6,15 +6,14 @@
 They belong to the clubs and to the competitions, so the repository has only the list of where each one is. The
 player's PC takes the pictures from Wikipedia, one every three seconds: six minutes, once, at the end of build.py.
 Three leagues' are on the disc itself. redrawn.py and relief.py put them, and the names, in what the disc has drawn with
-made-up ones. emblems.py and logos.py then make the mod, and one that is there already is left alone. A club or a
-competition whose picture can't be had keeps the disc's.
+made-up ones. emblems.py and logos.py then make the mod, large.py adds each as large as its picture is, and a mod that
+has them already is left alone. A club or a competition whose picture can't be had keeps the disc's.
 """
 
 import contextlib
 import json
 import os
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
@@ -22,11 +21,11 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "..", "engine")]
 import emblems  # noqa: E402
+import large  # noqa: E402
 import logos  # noqa: E402
 import redrawn  # noqa: E402
 import relief  # noqa: E402
@@ -137,6 +136,7 @@ LOOSE = {
     "World Cup": (300, 420, 230, 499, 400), "UEFA EURO": (200, 0, 30, 120, 145),
     "Europa League": (150, 325, 230, 425, 330),
 }
+SHORT = "54"                                                # whose white ground ends before its outline does
 # Where the name under the symbol could not be read, or the game writes it: the size and the rows to keep.
 SYMBOL = {
     "Premier League": {32: 341, 64: 341}, "World Cup": {64: 470}, "UEFA EURO": {64: 400},
@@ -208,16 +208,6 @@ def take(pictures: list) -> list:
     return missing
 
 
-def write(path: str, picture: tuple) -> None:
-    def chunk(kind: bytes, data: bytes) -> bytes:
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    width, height, rgba = picture
-    rows = b"".join(b"\0" + rgba[4 * width * y:4 * width * (y + 1)] for y in range(height))
-    with open(path, "wb") as file:
-        file.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
-                   + chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b""))
-
-
 def without_loose(picture: tuple, fewer: int, left: int, top: int, right: int, bottom: int) -> tuple:
     width, height, rgba = picture
     rgba, seen = bytearray(rgba), bytearray(width * height)
@@ -236,9 +226,29 @@ def without_loose(picture: tuple, fewer: int, left: int, top: int, right: int, b
     return width, height, bytes(rgba)
 
 
+def grounded(picture: tuple) -> tuple:
+    """White under whatever its outline encloses."""
+    width, height, rgba = picture
+    rgba, around = bytearray(rgba), bytearray(width * height)
+    outside = [i for i in range(width * height) if (i % width in (0, width - 1) or i // width in (0, height - 1))
+               and rgba[4 * i + 3] < 200]
+    for i in outside:
+        around[i] = 1
+    for i in outside:                                       # which grows as it goes
+        for j in (i - width, i + width, i - 1 if i % width else -1, i + 1 if (i + 1) % width else -1):
+            if 0 <= j < width * height and not around[j] and rgba[4 * j + 3] < 200:
+                around[j] = 1
+                outside.append(j)
+    for i in range(width * height):
+        alpha = rgba[4 * i + 3]
+        if alpha < 255 and not around[i]:
+            rgba[4 * i:4 * i + 4] = bytes(255 - (255 - c) * alpha // 255 for c in rgba[4 * i:4 * i + 3]) + b"\xFF"
+    return width, height, bytes(rgba)
+
+
 def main(image: str, game: str) -> int:
     mod = os.path.join(game, "mods", NAME)
-    if os.path.isdir(mod):
+    if os.path.isdir(os.path.join(mod, "textures")):
         return 0
     pictures = {key: (language, name) for key, language, name in (line.split("|") for line in PICTURES.split("\n") if line)}
     print("\nThe mod '%s': taking its pictures from Wikipedia (six minutes, the first time)..." % NAME, flush=True)
@@ -256,15 +266,17 @@ def main(image: str, game: str) -> int:
             if picture in missing:
                 print("  Wikipedia no longer has that of %s: the disc's stays." % key)
                 continue
-            if len(key) == 2 and key not in LOOSE:
+            if len(key) == 2 and key not in LOOSE and key != SHORT:
                 shutil.copyfile(taken(*picture), os.path.join(crests, key + ".png"))
                 continue
             with open(taken(*picture), "rb") as source:
                 one = emblems.read_png(source.read())
             if key in LOOSE:
                 one = without_loose(one, *LOOSE[key])
+            if key == SHORT:
+                one = grounded(one)
             if len(key) == 2:
-                write(os.path.join(crests, key + ".png"), one)
+                emblems.write_png(os.path.join(crests, key + ".png"), one)
                 continue
             drawn[key] = one
             for side, rows in SYMBOL.get(key, {}).items():
@@ -273,16 +285,18 @@ def main(image: str, game: str) -> int:
             for side, (entry, number) in sides.items():
                 one, _ = redrawn.picture(redrawn.entry(disc, "E_TEXT.AFS", entry), number)
                 drawn.update(("%s %d" % (name, side), one) for name in names)
-        drawn.update(redrawn.pictures(disc, drawn))
-        for name, one in drawn.items():
-            write(os.path.join(logo, name + ".png"), one)
+        composed, larger = redrawn.pictures(disc, drawn)
+        os.mkdir(os.path.join(logo, "large"))
+        for name, one in [*drawn.items(), *composed.items(), *((os.path.join("large", k), v) for k, v in larger.items())]:
+            emblems.write_png(os.path.join(logo, name + ".png"), one)
         name, model = relief.cup(redrawn.entry(disc, "0_TEXT.AFS", 724))
         with open(os.path.join(logo, name + ".model"), "wb") as file:
             file.write(model)
         with contextlib.redirect_stdout(None):              # they would say where: a folder about to go
             emblems.main(crests, os.path.join(ready, "emblems.bin"))
             logos.main(logo, os.path.join(ready, "logos.bin"))
-        shutil.copytree(ready, mod)
+            large.main(crests, logo, ready)
+        shutil.copytree(ready, mod, dirs_exist_ok=True)     # over one from before large.py
     print("It is off: turn it on in the game, ESC, Mods.")
     return 0
 
