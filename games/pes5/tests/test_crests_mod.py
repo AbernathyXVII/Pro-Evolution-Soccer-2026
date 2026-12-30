@@ -26,23 +26,23 @@ RED = png(20, 20, lambda x, y: (255, 0, 0, 255))
 
 
 def on_disc() -> bytes:
-    """An E_TEXT.AFS with the pictures of ON_DISC, each blue where its pixel is 1 and yellow elsewhere."""
+    """An archive with the pictures of ON_DISC, each blue where its pixel is 1 and yellow elsewhere, and the cups."""
     def packed(data: bytes) -> bytes:
         data = zlib.compress(data)
         return struct.pack("<2I24x", 1 << 16, len(data)) + data
-    entries = collections.defaultdict(list)
+    entries = collections.defaultdict(list, {724: []})
     for sides in crests_mod.ON_DISC.values():
         for side, (entry, number) in sides.items():
             rows = bytes(x == 5 and y == 9 for y in range(side) for x in range(side))
             entries[entry].append(packed(
                 struct.pack("<4s2I I 4H", b"\x94\x72\x85\x29", 0, 0, number, 32, 32 + side * side, side, side).ljust(32, b"\0")
                 + logos.woven(rows, side, side) + bytes((255, 255, 0, 128)) + bytes((0, 0, 255, 128)) + bytes(1016)))
-    head, body = bytearray(b"AFS\0" + struct.pack("<I", 260) + bytes(8 * 260)), b""
+    head, body = bytearray(b"AFS\0" + struct.pack("<I", 1023) + bytes(8 * 1023)), b""
     for entry, parts in entries.items():
         at = [12 + 4 * len(parts) + sum(map(len, parts[:i])) for i in range(len(parts))]
         group = packed(struct.pack("<3I%dI" % len(parts), len(parts), 0, 12, *at) + b"".join(parts))
         struct.pack_into("<2I", head, 8 + 8 * entry, len(head) + len(body), len(group))
-        body += group
+        body += group + bytes(-len(group) % 2048)
     return bytes(head) + body
 
 
@@ -60,6 +60,7 @@ class TestCrestsMod(unittest.TestCase):
     def test_taking(self):
         """One is there from before, one is taken, one Wikipedia does not know and one it can't give."""
         page = [{"title": "Fichier:A b.svg", "imageinfo": [{"url": "x", "thumburl": "small"}]},
+                {"title": "Fichier:Wide.svg", "imageinfo": [{"url": "x", "thumburl": "large"}]},
                 {"title": "Fichier:Gone.svg", "missing": True}, {"title": "Fichier:C.png", "imageinfo": [{"url": "none"}]}]
         renamed = [{"from": "File:" + p["title"][8:], "to": p["title"]} for p in page]
         asked = []
@@ -68,16 +69,19 @@ class TestCrestsMod(unittest.TestCase):
             asked.append(url)
             if url == "none":
                 raise urllib.error.HTTPError(url, 404, "", {}, io.BytesIO())
-            return RED if url == "small" else json.dumps({"query": {"normalized": renamed, "pages": page}}).encode()
-        with tempfile.TemporaryDirectory() as folder, mock.patch.multiple(crests_mod, TAKEN=folder, fetch=fetch), \
-                contextlib.redirect_stdout(None):
+            return RED if url in ("small", "large") else json.dumps(
+                {"query": {"normalized": renamed, "pages": page}}).encode()
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(None), \
+                mock.patch.multiple(crests_mod, TAKEN=folder, fetch=fetch, WIDE={"Wide.svg": 1280}):
             with open(crests_mod.taken("it", "Old.svg"), "wb") as file:
                 file.write(RED)
-            missing = crests_mod.take([("it", "Old.svg"), ("fr", "A b.svg"), ("fr", "Gone.svg"), ("fr", "C.png")])
+            missing = crests_mod.take([("it", "Old.svg"), ("fr", "A b.svg"), ("fr", "Gone.svg"), ("fr", "C.png"),
+                                       ("fr", "Wide.svg")])
             self.assertEqual(missing, [("fr", "Gone.svg"), ("fr", "C.png")])
-            self.assertEqual(sorted(os.listdir(folder)), ["fr A b.png", "it Old.png"])
-        self.assertEqual(asked[1:], ["small", "none"])
-        self.assertIn("fr.wikipedia.org", asked[0])
+            self.assertEqual(sorted(os.listdir(folder)), ["fr A b.png", "fr Wide.png", "it Old.png"])
+        self.assertEqual(asked[1:3] + asked[4:], ["small", "none", "large"])
+        for url, wide, name in (asked[0], 500, "A.b"), (asked[3], 1280, "Wide"):
+            self.assertRegex(url, "//fr.wikipedia.org/.*%s.*iiurlwidth=%d&" % (name, wide))
         self.assertNotIn("Old", asked[0])
 
     def test_refused(self):
@@ -97,11 +101,23 @@ class TestCrestsMod(unittest.TestCase):
 
     def test_the_mod(self):
         """The whole of it, with a red square for every picture; then it is left alone."""
+        def drawn(disc, logo):
+            self.assertEqual(sorted(name for name in logo if "Champions " in name),
+                             ["Champions League", "Champions League 64"])
+            return {"4F01": (64, 64, bytes((0, 255, 0, 255)) * 64 * 64)}
+
+        def cup(models):
+            self.assertEqual(models, struct.pack("<3I", 0, 0, 12))
+            return "0C1D2E3F", struct.pack("<2I", 0xFFFF0003, 7)
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(None), \
                 mock.patch.multiple(crests_mod, TAKEN=os.path.join(folder, "taken"), fetch=None,
-                                    LOOSE={"B5": (50, 0, 0, 20, 20)}, SYMBOL={"Premier League": {32: 10, 64: 10}}), \
+                                    LOOSE={"B5": (50, 0, 0, 20, 20)}, SYMBOL={"Champions League": {64: 10}}), \
+                mock.patch.object(crests_mod.redrawn, "pictures", drawn), \
+                mock.patch.object(crests_mod.relief, "cup", cup), \
                 mock.patch.object(crests_mod.iso9660.Iso9660, "open") as image:
-            image.return_value.__enter__.return_value.read_file.return_value = on_disc()
+            disc, data = image.return_value.__enter__.return_value, on_disc()
+            disc.find.return_value.lba = 7
+            disc.read_sectors.side_effect = lambda first, count: data[2048 * (first - 7):2048 * (first - 7 + count)]
             os.mkdir(crests_mod.TAKEN)
             for _, language, name in LIST:
                 with open(crests_mod.taken(language, name), "wb") as file:
@@ -114,12 +130,14 @@ class TestCrestsMod(unittest.TestCase):
             self.assertEqual(os.path.getsize(os.path.join(mod, "emblems.bin")), 69 * (4 + 4096 + 1024 + 1024 + 1024))
             with open(os.path.join(mod, "logos.bin"), "rb") as file:
                 data = file.read()
-        at, spain = 0, None
+        at, found = 0, {}
         while at < len(data):
-            number, _, league, country, _, _, pixels, palette = struct.unpack_from("<II4BII", data, at)
+            number, check, league, country, _, _, pixels, palette = struct.unpack_from("<II4BII", data, at)
             at += 20 + pixels + palette
-            if (number, league, country) == (0x4E51, 4, 5):         # Division 1 where the player's league is Spain's
-                spain = data[at - pixels - palette:at - palette], data[at - palette:at]
+            found[number, league, country] = data[at - pixels - palette:at - palette], data[at - palette:at], check
+        self.assertEqual(found[0xFFFF0003, 5, 0], (struct.pack("<2I", 0xFFFF0003, 7), b"", 0x0C1D2E3F))
+        self.assertIn(bytes((0, 255, 0, 128)), found[0x4F01, 5, 0][1])
+        spain = found[0x4E51, 4, 5]                                 # Division 1 where the player's league is Spain's
         rows = logos.woven(bytes(x == 5 and y == 9 for y in range(64) for x in range(64)), 64, 64)
         self.assertEqual([spain[1][4 * spain[0][rows.index(value)]:][:4] for value in (1, 0)],
                          [bytes((0, 0, 255, 128)), bytes((255, 255, 0, 128))])

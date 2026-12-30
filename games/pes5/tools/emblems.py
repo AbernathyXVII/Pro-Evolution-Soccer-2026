@@ -61,12 +61,32 @@ def read_png(data: bytes) -> tuple:
     return width, height, bytes(out)
 
 
-def reduced(picture: tuple, side: int) -> list:
-    """The crest alone, side - 2 pixels high or wide in the middle of side x side: (r, g, b, a), a from 0 to 128."""
+def bounds(picture: tuple) -> tuple:
+    """(left, top, right, bottom) of what is drawn in it."""
     width, height, rgba = picture
     seen = [divmod(i, width) for i in range(width * height) if rgba[4 * i + 3] > 24]
-    top, bottom = min(y for y, _ in seen), max(y for y, _ in seen) + 1
-    left, right = min(x for _, x in seen), max(x for _, x in seen) + 1
+    return (min(x for _, x in seen), min(y for y, _ in seen), max(x for _, x in seen) + 1, max(y for y, _ in seen) + 1)
+
+
+def mixed(picture: tuple, across: list, down: list) -> list:
+    """It at another size, (r, g, b, a) each: `across` and `down` say which columns and rows, and how much of each."""
+    width, _, rgba = picture
+    out = []
+    for rows in down:
+        for columns in across:
+            r = g = b = a = 0.0
+            for y, much in rows:
+                for x, wide in columns:
+                    i = 4 * (y * width + x)
+                    alpha = rgba[i + 3] * much * wide
+                    r, g, b, a = r + rgba[i] * alpha, g + rgba[i + 1] * alpha, b + rgba[i + 2] * alpha, a + alpha
+            out.append((r / a, g / a, b / a, a) if a else (0, 0, 0, 0))
+    return out
+
+
+def reduced(picture: tuple, side: int) -> list:
+    """The crest alone, side - 2 pixels high or wide in the middle of side x side: (r, g, b, a), a from 0 to 128."""
+    left, top, right, bottom = bounds(picture)
     scale = min((side - 2) / (bottom - top), (side - 2) / ((right - left) * 7 / 8))
 
     def spans(first: int, last: int, scale: float) -> list:
@@ -78,18 +98,10 @@ def reduced(picture: tuple, side: int) -> list:
             result.append([(p, min(b, p + 1) - max(a, p)) for p in range(int(a), -int(-b // 1))] if b > a else [])
         return result
 
-    across, down, out = spans(left, right, scale * 7 / 8), spans(top, bottom, scale), []
-    area = 1 / scale / (scale * 7 / 8)
-    for rows in down:
-        for columns in across:
-            r = g = b = a = 0.0
-            for y, much in rows:
-                for x, wide in columns:
-                    i = 4 * (y * width + x)
-                    alpha = rgba[i + 3] * much * wide
-                    r, g, b, a = r + rgba[i] * alpha, g + rgba[i + 1] * alpha, b + rgba[i + 2] * alpha, a + alpha
-            alpha = min(128, round(a / area * 128 / 255))
-            out.append((round(r / a), round(g / a), round(b / a), alpha) if alpha else (0, 0, 0, 0))
+    area, out = 1 / scale / (scale * 7 / 8), []
+    for r, g, b, a in mixed(picture, spans(left, right, scale * 7 / 8), spans(top, bottom, scale)):
+        alpha = min(128, round(a / area * 128 / 255))
+        out.append((round(r), round(g), round(b), alpha) if alpha else (0, 0, 0, 0))
     return out
 
 

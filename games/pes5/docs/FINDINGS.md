@@ -1202,11 +1202,25 @@ the same crest or logo, the one of the first, by name, is taken.
 "Official crests and logos" is the one mod the repository has, and it has its list, not its pictures
 (tools/crests_mod.py): where each crest and logo of 2005 is on Wikipedia. build.py runs it last. It takes the files as
 they were on 2026-12-28, whatever has replaced them since, one every three seconds. Stars for titles won later go, and
-so do the marks (c) and TM, and a name too small to be read. Three leagues' logos come from the disc itself. The mod has
-the 69 crests, and the logos of the menus, of the openings, of Select team and of the museum. What the disc draws with
-a made-up logo or name inside stays: the Champions League's opening, which is three pictures more (0x4EDB to 0x4EDD),
-four walls, the award banners, the Champions League's trophy, the relief on its cup and the plate on the Europa League's.
-For those logos.py takes ready pictures.
+so do the marks (c) and TM, and a name too small to be read. Three leagues' logos come from the disc itself. A mod's
+folder that is there already is left alone: without it the next build makes it again.
+
+What the disc draws with a made-up logo or name inside is drawn again on the player's own disc's:
+
+- The Champions League's opening (redrawn.py): the ball of its logo, large (0x4EDD) and small (0x4EDC), in the dark blue
+  that the disc's has and lit as it is, and the plate under it, 0x4EDB.
+- Four walls, two of them once for each country (redrawn.py). Under the made-up logo the wall's light goes on from around
+  it and its grain is taken from beside it, then the real logo is cut in.
+- The award banners, the Champions League's trophy and the plate on the Europa League's cup (redrawn.py), with the
+  outlines of Windows's letters (lettering.py). The fonts most like the disc's come with Office. Without them it is Times
+  New Roman, Georgia or Palatino Linotype, which every Windows has.
+- The relief on the Champions League's cup (relief.py): Times New Roman again, as triangle strips on a face as round as
+  the cup.
+
+The first ones, of 2026-12-28, were made one at a time with other scripts, and the recipe's are nearly the same: of 198
+entries 149 are the same bytes, the walls are within 5 tones of 255, and the rest differ at the edges of the letters and
+of some logos. Seen side by side in the game: the Champions League's opening and its wall, the Europa League's ceremony
+and the museum.
 
 ## A wider picture
 

@@ -5,8 +5,9 @@
 
 They belong to the clubs and to the competitions, so the repository has only the list of where each one is. The
 player's PC takes the pictures from Wikipedia, one every three seconds: six minutes, once, at the end of build.py.
-Three leagues' are on the disc itself. emblems.py and logos.py then make the mod, and one that is there already is left
-alone. A club or a competition whose picture can't be had keeps the disc's.
+Three leagues' are on the disc itself. redrawn.py and relief.py put them, and the names, in what the disc has drawn with
+made-up ones. emblems.py and logos.py then make the mod, and one that is there already is left alone. A club or a
+competition whose picture can't be had keeps the disc's.
 """
 
 import contextlib
@@ -27,6 +28,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "..", "engine")]
 import emblems  # noqa: E402
 import logos  # noqa: E402
+import redrawn  # noqa: E402
+import relief  # noqa: E402
 from ps2decomp import iso9660  # noqa: E402
 
 NAME = "Official crests and logos"
@@ -109,7 +112,7 @@ UEFA EURO|it|Campionato europeo di calcio 2004 logo.svg
 Africa Cup of Nations|en|2006 Africa Cup of Nations logo.svg
 Copa America|en|2004 Copa América logo.svg
 Asian Cup|en|2004 AFC Asian Cup full logo.svg
-Champions League|es|UEFA Champions League logo.png
+Champions League|en|UEFA Champions League.svg
 Europa League|de|UEFA Europa League.svg
 Premier League|fr|Ancien Logo FA Premier League.svg
 Championship|de|The Football League Logo.svg
@@ -125,18 +128,19 @@ Eerste Divisie|el|Jupiler League (logo).png
 KNVB Beker|el|KNVB beker (logo).png
 Copa del Rey|he|CopaDelRey.png
 """
+WIDE = {"UEFA Champions League.svg": 1280}                  # the others are taken 500 wide: this one fills a screen
 
 # What is not the crest's: the stars of titles won since, a (c), a TM. The loose pieces of fewer pixels than the first
 # number, inside the box, go.
 LOOSE = {
     "B5": (7000, 0, 0, 500, 900), "B9": (1000, 0, 0, 500, 900), "BF": (3000, 0, 0, 500, 900),
     "World Cup": (300, 420, 230, 499, 400), "UEFA EURO": (200, 0, 30, 120, 145),
-    "Europa League": (150, 325, 230, 425, 330), "Champions League": (250, 418, 415, 445, 440),
+    "Europa League": (150, 325, 230, 425, 330),
 }
 # Where the name under the symbol could not be read, or the game writes it: the size and the rows to keep.
 SYMBOL = {
     "Premier League": {32: 341, 64: 341}, "World Cup": {64: 470}, "UEFA EURO": {64: 400},
-    "Champions League": {64: 338, 128: 338}, "Europa League": {64: 330, 128: 482},
+    "Champions League": {64: 876}, "Europa League": {64: 330, 128: 482},
     "Africa Cup of Nations": {64: 520}, "Asian Cup": {64: 285},
 }
 # The disc's own: the entries of E_TEXT.AFS and the pictures' numbers, by their side.
@@ -168,15 +172,15 @@ def taken(language: str, name: str) -> str:
 
 
 def take(pictures: list) -> list:
-    """Puts the pictures, (language, name), in TAKEN: PNGs, 500 pixels wide if larger. Returns the missing ones."""
+    """Puts the pictures, (language, name), in TAKEN: PNGs, no wider than asked. Returns the missing ones."""
     os.makedirs(TAKEN, exist_ok=True)
     left = [picture for picture in dict.fromkeys(pictures) if not os.path.exists(taken(*picture))]
     missing, done = [], len(set(pictures)) - len(left)
-    for language in dict.fromkeys(language for language, _ in left):
-        names = [name for other, name in left if other == language]
+    for language, wide in dict.fromkeys((language, WIDE.get(name, 500)) for language, name in left):
+        names = [name for other, name in left if (other, WIDE.get(name, 500)) == (language, wide)]
         found = json.loads(fetch("https://%s.wikipedia.org/w/api.php?%s" % (language, urllib.parse.urlencode({
             "action": "query", "format": "json", "formatversion": 2, "titles": "|".join("File:" + name for name in names),
-            "prop": "imageinfo", "iiprop": "url", "iiurlwidth": 500, "iistart": AS_OF}))))["query"]
+            "prop": "imageinfo", "iiprop": "url", "iiurlwidth": wide, "iistart": AS_OF}))))["query"]
         asked = {title["to"]: title["from"] for title in found.get("normalized", ())}
         where = {asked.get(page["title"], page["title"])[len("File:"):]: page["imageinfo"][0]
                  for page in found["pages"] if page.get("imageinfo")}
@@ -232,26 +236,6 @@ def without_loose(picture: tuple, fewer: int, left: int, top: int, right: int, b
     return width, height, bytes(rgba)
 
 
-def on_disc(archive: bytes, entry: int, number: int) -> tuple:
-    """A picture of the disc's menus: 8 bits, its pixels in the order of logos.woven, its palette in the GS's."""
-    def whole(data: bytes, at: int) -> bytes:
-        kind, size = struct.unpack_from("<2I", data, at)
-        part = data[at + 32:at + 32 + size]
-        return zlib.decompress(part) if kind >> 16 == 1 else part
-    group = whole(archive, struct.unpack_from("<I", archive, 8 + 8 * entry)[0])
-    count, _, table = struct.unpack_from("<3I", group)
-    parts = (whole(group, at) for at in struct.unpack_from("<%dI" % count, group, table))
-    data = next(part for part in parts if part[:4] == b"\x94\x72\x85\x29" and struct.unpack_from("<I", part, 12)[0] == number)
-    pixels, palette, width, height = struct.unpack_from("<4H", data, 16)
-    rows = bytearray(4 * width * height)
-    places = (logos.woven(bytes(i >> shift & 255 for i in range(width * height)), width, height) for shift in (0, 8))
-    for at, (low, high) in enumerate(zip(*places)):
-        index, i = data[pixels + at], 4 * (low | high << 8)
-        colour = palette + 4 * ((index & ~0x18) | (index & 8) << 1 | (index & 16) >> 1)
-        rows[i:i + 4] = data[colour:colour + 3] + bytes((min(255, round(data[colour + 3] * 255 / 128)),))
-    return width, height, bytes(rows)
-
-
 def main(image: str, game: str) -> int:
     mod = os.path.join(game, "mods", NAME)
     if os.path.isdir(mod):
@@ -263,31 +247,38 @@ def main(image: str, game: str) -> int:
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print("It stopped (%s). The next build goes on from there." % error)
         return 1
-    with tempfile.TemporaryDirectory() as folder:
+    with tempfile.TemporaryDirectory() as folder, iso9660.Iso9660.open(image) as disc:
         crests, logo, ready = (os.path.join(folder, name) for name in ("crests", "logos", "mod"))
         for part in (crests, logo, ready):
             os.mkdir(part)
+        drawn = {}                                          # the competitions', by the names logos.py knows them by
         for key, picture in pictures.items():
             if picture in missing:
                 print("  Wikipedia no longer has that of %s: the disc's stays." % key)
                 continue
-            file = os.path.join(crests if len(key) == 2 else logo, key)
-            if key not in LOOSE and key not in SYMBOL:
-                shutil.copyfile(taken(*picture), file + ".png")
+            if len(key) == 2 and key not in LOOSE:
+                shutil.copyfile(taken(*picture), os.path.join(crests, key + ".png"))
                 continue
             with open(taken(*picture), "rb") as source:
-                drawn = emblems.read_png(source.read())
+                one = emblems.read_png(source.read())
             if key in LOOSE:
-                drawn = without_loose(drawn, *LOOSE[key])
-            write(file + ".png", drawn)
+                one = without_loose(one, *LOOSE[key])
+            if len(key) == 2:
+                write(os.path.join(crests, key + ".png"), one)
+                continue
+            drawn[key] = one
             for side, rows in SYMBOL.get(key, {}).items():
-                write("%s %d.png" % (file, side), (drawn[0], rows, drawn[2][:4 * drawn[0] * rows]))
-        with iso9660.Iso9660.open(image) as disc:
-            archive = disc.read_file(disc.find("E_TEXT.AFS"))
+                drawn["%s %d" % (key, side)] = redrawn.cut(one, 0, 0, one[0], rows)
         for names, sides in ON_DISC.items():
             for side, (entry, number) in sides.items():
-                for name in names:
-                    write(os.path.join(logo, "%s %d.png" % (name, side)), on_disc(archive, entry, number))
+                one, _ = redrawn.picture(redrawn.entry(disc, "E_TEXT.AFS", entry), number)
+                drawn.update(("%s %d" % (name, side), one) for name in names)
+        drawn.update(redrawn.pictures(disc, drawn))
+        for name, one in drawn.items():
+            write(os.path.join(logo, name + ".png"), one)
+        name, model = relief.cup(redrawn.entry(disc, "0_TEXT.AFS", 724))
+        with open(os.path.join(logo, name + ".model"), "wb") as file:
+            file.write(model)
         with contextlib.redirect_stdout(None):              # they would say where: a folder about to go
             emblems.main(crests, os.path.join(ready, "emblems.bin"))
             logos.main(logo, os.path.join(ready, "logos.bin"))
