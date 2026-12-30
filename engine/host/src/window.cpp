@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <functional>
@@ -45,6 +46,7 @@ namespace {
 
 HWND g_window = nullptr;
 bool g_closed = false;
+bool g_restarts = false;                 // RestartGame
 std::vector<std::string> g_overlay_lines;      // the PC settings panel and short host notices
 struct GdiWindowedPlacement {
     bool fullscreen = false;
@@ -242,6 +244,9 @@ void SetGdiFullscreen(bool on) {
     }
 }
 
+// The overlay's text, UTF-8: a mod's name may have any letter.
+std::wstring Wide(const std::string& text) { return std::filesystem::u8path(text).wstring(); }
+
 void DrawGdiOverlay(HDC dc, const RECT& client) {
     if (g_overlay_lines.empty()) return;
     const int screen_height = client.bottom - client.top;
@@ -252,7 +257,7 @@ void DrawGdiOverlay(HDC dc, const RECT& client) {
     int width = 0;
     for (const std::string& text : g_overlay_lines) {
         SIZE size{};
-        GetTextExtentPoint32A(dc, text.c_str(), int(text.size()), &size);
+        GetTextExtentPoint32W(dc, Wide(text).c_str(), int(Wide(text).size()), &size);
         width = std::max(width, int(size.cx));
     }
     const int screen_width = client.right - client.left;
@@ -267,7 +272,7 @@ void DrawGdiOverlay(HDC dc, const RECT& client) {
         const std::string& text = g_overlay_lines[i];
         const bool chosen = !text.empty() && text[0] == '>';
         SetTextColor(dc, chosen ? RGB(255, 210, 60) : i == 0 ? RGB(120, 190, 255) : RGB(235, 235, 235));
-        TextOutA(dc, line / 2 + 8, int(i) * line + line / 4 + 8, text.c_str(), int(text.size()));
+        TextOutW(dc, line / 2 + 8, int(i) * line + line / 4 + 8, Wide(text).c_str(), int(Wide(text).size()));
     }
     SelectObject(dc, old_font);
     DeleteObject(font);
@@ -448,6 +453,7 @@ bool OpenWindow(const wchar_t* title, int width, int height) {
         g_display->SetVrr(SettingOn("vrr"));
         g_display->SetGpuBoost(SettingOn("gpu_boost", true));      // (the GPU's clocks kept up)
         g_display->SetKeepRefresh(Setting("frame_rate", "60") == "display" || SettingOn("vrr"));
+        g_display->SetBorderless(SettingOn("borderless"));
         if (SettingOn("fullscreen")) g_display->SetFullscreen(true);
         ApplyCursorArt();
         g_display->SetPresentObserver([](std::uint64_t due_ns, std::uint64_t shown_ns, bool dropped) {
@@ -508,6 +514,11 @@ bool WindowClosed() { return g_closed; }
 
 // A game's own EXIT GAME: as if the window had been closed.
 void QuitGame() { g_closed = true; }
+void RestartGame() {
+    g_restarts = true;
+    QuitGame();
+}
+bool GameRestarts() { return g_restarts; }
 
 bool HostKeyDown(int key) {
     // --key: a run with scripted keys sees those alone - not whatever the
@@ -765,6 +776,13 @@ void SetWindowFullscreen(bool on) {
 #endif
 }
 
+void SetWindowBorderless(bool on) {
+    SetSettingOn("borderless", on);
+#ifdef PS2HOST_VULKAN
+    if (g_display) g_display->SetBorderless(on);
+#endif
+}
+
 namespace {
 
 // Draws the lines as the window's overlay (none when empty).
@@ -787,7 +805,7 @@ void DrawOverlay(const std::vector<std::string>& lines) {
     int width = 0;
     for (const std::string& text : lines) {
         SIZE size{};
-        GetTextExtentPoint32A(dc, text.c_str(), int(text.size()), &size);
+        GetTextExtentPoint32W(dc, Wide(text).c_str(), int(Wide(text).size()), &size);
         width = std::max(width, int(size.cx));
     }
     width = std::min(1280, width + line);
@@ -812,7 +830,8 @@ void DrawOverlay(const std::vector<std::string>& lines) {
         for (std::size_t i = 0; i < lines.size(); ++i) {
             const bool chosen = !lines[i].empty() && lines[i][0] == '>';
             SetTextColor(dc, chosen ? RGB(255, 210, 60) : i == 0 ? RGB(120, 190, 255) : RGB(235, 235, 235));
-            TextOutA(dc, line / 2, int(i) * line + line / 4, lines[i].c_str(), int(lines[i].size()));
+            const std::wstring text = Wide(lines[i]);
+            TextOutW(dc, line / 2, int(i) * line + line / 4, text.c_str(), int(text.size()));
         }
         GdiFlush();
         pixels.assign(static_cast<const std::uint32_t*>(bits), static_cast<const std::uint32_t*>(bits) + width * height);

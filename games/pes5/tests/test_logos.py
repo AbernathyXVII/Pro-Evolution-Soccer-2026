@@ -9,6 +9,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "tools")]
 import logos  # noqa: E402
+from emblems import read_png  # noqa: E402
 from test_emblems import png  # noqa: E402
 
 
@@ -52,6 +53,13 @@ class TestLogos(unittest.TestCase):
         self.assertEqual(list(colours.values()), [bytes(4), bytes((255, 0, 0, 128)), bytes((0, 0, 255, 128))])
         _, pixels, palette = found[0x8CAA]
         self.assertEqual((len(pixels), pixels[:2], palette[60:]), (2048, b"\x10\x32", bytes((255, 255, 255, 128))))
+
+    def test_the_dark_edge(self):
+        """In the team selection a logo is 27 pixels high, and the edge around it fades in its second pixel."""
+        logo = logos.edged(read_png(png(100, 100, lambda x, y: (255, 0, 0, 255))))
+        self.assertEqual([logo[32 * y + 16] for y in (0, 1, 2, 28, 29, 30, 31)],
+                         [(0, 0, 0, 45), (0, 0, 0, 128), (255, 0, 0, 128), (255, 0, 0, 128), (0, 0, 0, 128), (0, 0, 0, 45),
+                          (0, 0, 0, 0)])
 
 
 if __name__ == "__main__":

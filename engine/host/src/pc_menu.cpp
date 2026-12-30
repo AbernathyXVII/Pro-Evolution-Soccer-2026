@@ -9,7 +9,8 @@
  * with the PC settings (settings.h). While it is open the game gets no input.
  *
  * A port's own settings (AddPortOptions) follow as pages, each row opening
- * one: its options, then Back. A port without controls of its own has
+ * one: its options, then Back. One that is read only as the game starts asks
+ * first, and starts it again. A port without controls of its own has
  * Controller and Keyboard pages: each DualShock 2 input, respectively
  * associated with a controller button or a key (bindings.h's GameController
  * and GameKeys).
@@ -47,6 +48,9 @@ int g_row = 0;
 int g_page = -1;                          // a port's page open (Pages()' index), -1 the first, own page below
 constexpr int kKeyboard = -2;             // the Keyboard page (GameKeys)
 constexpr int kController = -3;           // the Controller page (GameController)
+struct {
+    int option = -1, value = 0, row = 0;
+} g_asked;                                // the port's option asked about (or -1), what it would be set to, its row
 int g_binding = -1;                       // the input a key is awaited for (the Keyboard page), or -1
 bool g_binding_armed = false;             // ...every key let go since it began
 
@@ -66,10 +70,10 @@ std::vector<std::string> Pages() {
     return pages;
 }
 
-/* A row shown: the engine's setting, a page's link, a port's option, or the
-   last (Close; Back on a page). */
+/* A row shown: the engine's setting, a page's link, a port's option, an answer
+   (g_asked), or the last (Close; Back on a page). */
 struct Row {
-    enum Kind { kChoice, kPage, kOption, kControllerLink, kController, kKeyLink, kKey, kLast } kind;
+    enum Kind { kChoice, kPage, kOption, kNo, kYes, kControllerLink, kController, kKeyLink, kKey, kLast } kind;
     int index;
 };
 
@@ -100,10 +104,13 @@ const std::vector<Choice>& Choices() {
          [] { return Setting("aspect", "4:3"); },
          [](const std::string& v) { SetWindowAspect(v); },
          "ASPECT", {"4:3", "16:9", "FILL"}, "The picture's shape: 4:3, 16:9 or the window's."},
-        {"Fullscreen", {"off", "on"}, {"Off", "On"},
-         [] { return OnOff(WindowFullscreen()); },
-         [](const std::string& v) { SetWindowFullscreen(v == "on"); },
-         "FULLSCREEN", {"OFF", "ON"}, "Play in a window or on the whole screen."},
+        {"Fullscreen", {"off", "on", "borderless"}, {"Off", "On", "Borderless window"},
+         [] { return WindowFullscreen() && SettingOn("borderless") ? "borderless" : OnOff(WindowFullscreen()); },
+         [](const std::string& v) {
+             if (v != "off") SetWindowBorderless(v == "borderless");
+             if (WindowFullscreen() == (v == "off")) SetWindowFullscreen(v != "off");
+         },
+         "FULLSCREEN", {"OFF", "ON", "BORDERLESS"}, "A window, the whole screen, or a borderless window as large."},
         {"V-sync", {"off", "on"}, {"Off", "On"},
          [] { return OnOff(WindowVsync()); },
          [](const std::string& v) { SetWindowVsync(v == "on"); },
@@ -190,6 +197,7 @@ std::vector<int> Rows() {
 /* What the panel shows now: the first page's rows and the ports' pages, or
    an open page's options. */
 std::vector<Row> Shown() {
+    if (g_asked.option >= 0) return {{Row::kNo, -1}, {Row::kYes, -1}};
     std::vector<Row> rows;
     if (g_page == -1) {
         for (int i : Rows()) rows.push_back({Row::kChoice, i});
@@ -220,12 +228,19 @@ void Draw(bool force = false) {
                                       : g_page == kKeyboard ? "PC SETTINGS > Keyboard   (ESC closes)"
                                       : g_page < 0           ? "PC SETTINGS   (ESC closes)"
                                       : "PC SETTINGS > " + Pages()[std::size_t(g_page)] + "   (ESC closes)"};
+    if (g_asked.option >= 0) {
+        const PortOption& o = PortOptions()[std::size_t(g_asked.option)];
+        lines.push_back("  Turn " + o.name + " " + o.values[std::size_t(g_asked.value)] + "?");
+    }
     const std::vector<Row> rows = Shown();
     std::string help;
     for (int r = 0; r < int(rows.size()); ++r) {
         std::string text;
         const Row& row = rows[std::size_t(r)];
-        if (row.kind == Row::kLast) {
+        if (row.kind == Row::kNo || row.kind == Row::kYes) {
+            text = row.kind == Row::kNo ? "No" : "Yes, restart the game";
+            help = "Anything not saved will be lost";
+        } else if (row.kind == Row::kLast) {
             text = g_page == -1 ? "Close" : "Back";
         } else if (row.kind == Row::kPage) {
             text = Pages()[std::size_t(row.index)] + "  >";
@@ -269,8 +284,14 @@ void Draw(bool force = false) {
     shown = lines;
 }
 
-/* Back from a page to the first (its row chosen), or the panel closed. */
+/* Back from a question to its option, from a page to the first (its row
+   chosen), or the panel closed. */
 void Back() {
+    if (g_asked.option >= 0) {
+        g_asked.option = -1;
+        g_row = g_asked.row;
+        return;
+    }
     if (g_page >= 0 || g_page == kController || g_page == kKeyboard) {
         const int page = g_page;
         g_page = -1;
@@ -286,7 +307,15 @@ void Back() {
 void Change(int step) {
     const std::vector<Row> rows = Shown();
     const Row row = rows[std::size_t((std::min)(g_row, int(rows.size()) - 1))];
-    if (row.kind == Row::kLast) {
+    if (row.kind == Row::kYes) {
+        const PortOption& o = PortOptions()[std::size_t(g_asked.option)];
+        o.set(g_asked.value);
+        std::fprintf(stderr, "[pc menu] %s: %s %s, the game starts again\n", o.page.c_str(), o.name.c_str(),
+                     o.values[std::size_t(g_asked.value)].c_str());
+        RestartGame();
+        return;
+    }
+    if (row.kind == Row::kNo || row.kind == Row::kLast) {
         Back();
         return;
     }
@@ -329,7 +358,13 @@ void Change(int step) {
         const PortOption& o = PortOptions()[std::size_t(row.index)];
         const int count = int(o.values.size());
         if (!o.now || !o.set || count == 0) return;
-        o.set(((o.now() + step) % count + count) % count);
+        const int next = ((o.now() + step) % count + count) % count;
+        if (o.restarts) {
+            g_asked = {row.index, next, g_row};
+            g_row = 0;
+            return;
+        }
+        o.set(next);
         const int now = o.now();
         std::fprintf(stderr, "[pc menu] %s: %s %s\n", o.page.c_str(), o.name.c_str(),
                      now >= 0 && now < count ? o.values[std::size_t(now)].c_str() : "?");
@@ -458,6 +493,7 @@ void UpdatePcMenu() {
         g_open = !g_open;
         g_row = 0;
         g_page = -1;
+        g_asked.option = -1;
         if (!g_open) SetWindowOverlay({});
         else Draw(true);
     } else if (g_open && went_down(kBack)) {

@@ -239,6 +239,14 @@ int main(int argc, char** argv) {
     ps2host::CloseAudio();
     ps2host::ReleaseController();
     std::fflush(nullptr);
+    if (ps2host::GameRestarts() && !play.empty()) {         // started by the player: as they did, once more
+        wchar_t exe[MAX_PATH] = {};
+        GetModuleFileNameW(nullptr, exe, MAX_PATH);
+        std::wstring line = L"\"" + std::wstring(exe) + L"\"";
+        STARTUPINFOW start{sizeof start};
+        PROCESS_INFORMATION started{};
+        CreateProcessW(exe, line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &start, &started);
+    }
 #ifdef PS2HOST_PGO_GENERATE
     __llvm_profile_write_file();            // (the profile's own writer runs at exit, which this skips)
 #endif

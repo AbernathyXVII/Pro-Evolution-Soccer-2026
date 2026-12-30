@@ -424,6 +424,44 @@ void Fogged(ps2gpu::GsRenderer& renderer) {
           "fog F 0x80: (128 * C + 127 * FOGCOL) >> 8, as the software GS");
 }
 
+/* On a target drawn larger, a sprite with its sides on whole pixels has the whole of them, with its texels where they
+   were; one with its sides between pixels has what it had. */
+void WholeSprites(ps2gpu::GsRenderer& renderer) {
+    renderer.SetScale(2);
+    ps2gpu::GsDrawState state = Target(0x90);
+    state.fbw = 8;                                          // (one of 320 pixels or less is never drawn larger)
+    state.width = 512;
+    state.sprite = state.sprite_prim = true;
+    const std::uint32_t red = Rgba(0xFF, 0, 0, 0x80), green = Rgba(0, 0xFF, 0, 0x80);
+    Rect(renderer, state, 8, 8, 16, 16, red);               // pixels 8 to 15
+    Rect(renderer, state, 23.5f, 7.5f, 31.5f, 15.5f, red);  // pixels 24 to 31, as most games place them
+    Rect(renderer, state, 40.25f, 8, 48, 16, red);          // from between two pixels
+    std::vector<std::uint32_t> texels(8 * 8, red);
+    for (int y = 0; y < 8; ++y) texels[y * 8 + 3] = green;
+    renderer.UploadTexture(90, texels.data(), 8, 8);
+    state.textured = true;
+    state.texture = 90;
+    state.tfx = ps2gpu::TextureFunction::Decal;
+    state.tw = state.th = 8;
+    Rect(renderer, state, 8, 24, 16, 32, 0x80808080);
+    std::vector<std::uint32_t> pixels;
+    std::uint32_t w = 0, h = 0;
+    Check(renderer.ReadTargetFull(0x90, 8, 0, &pixels, &w, &h) && w == 1024 && h == 128, "a target twice as large");
+    if (pixels.size() == 1024 * 128) {
+        auto row = [&](int y, int first, int last, std::uint32_t colour) {
+            for (int x = first - 1; x <= last + 1; ++x)
+                if ((pixels[y * 1024 + x] == colour) != (x >= first && x <= last)) return false;
+            return true;
+        };
+        Check(row(20, 16, 31, red) && row(16, 16, 31, red) && row(31, 16, 31, red) && pixels[15 * 1024 + 20] == 0 &&
+                  pixels[32 * 1024 + 20] == 0, "a sprite on whole pixels has all of them, drawn larger");
+        Check(row(20, 48, 63, red), "one half a pixel before them has the same");
+        Check(row(20, 81, 95, red), "one from between two pixels begins there");
+        Check(row(52, 23, 24, green), "its texels stay where they were");
+    }
+    renderer.SetScale(1);
+}
+
 }  // namespace
 
 int main() {
@@ -452,6 +490,7 @@ int main() {
     RenderToTexture(*renderer);
     TargetFromMemory(*renderer);
     PartlyMaskedChannels(*renderer);
+    WholeSprites(*renderer);
     if (g_failures) std::printf("gpu renderer tests: %d failed\n", g_failures);
     else std::printf("gpu renderer tests: all passed (%s)\n", gpu->Describe().c_str());
     return g_failures ? EXIT_FAILURE : EXIT_SUCCESS;

@@ -126,10 +126,11 @@ to a log named after it (`burnout3.log`), which an error message points to.
 F1 shows or hides an FPS counter (the pictures shown a second; setting
 `fps_counter`, off by default). F9 (or L3 + R3 on a controller) opens the
 engine's PC settings panel over
-any game (`host/src/pc_menu.cpp`): resolution, aspect ratio, fullscreen,
-v-sync, frame pacing, the volume and the texture pack, applied at once and saved in
-`pc_settings.ini`; the game gets no input while it is open. A port can also
-put its settings in the game's own menus (Burnout 3's PC SETTINGS).
+any game (`host/src/pc_menu.cpp`): resolution, aspect ratio, fullscreen (or a
+borderless window), v-sync, frame pacing, the volume and the texture pack,
+applied at once and saved in `pc_settings.ini`; the game gets no input while it
+is open. A port can also put its settings in the game's own menus (Burnout 3's
+PC SETTINGS).
 
 The window's title is game.json's `title`. The executable's icon (the
 window's and the taskbar's too) is the port's own, `port/icon.ico` - original
@@ -422,7 +423,8 @@ What the ports found they shared is here to use:
   and the port's defaults), placing, and the HUD editor (F10). A port finds
   where its game draws 2D and who drew it; the rest is the engine's.
 * `AddPortOptions` (run.h) - a port's own settings as pages of the PC
-  settings panel (F9), the same table its own menus show.
+  settings panel (F9), the same table its own menus show. One that is read
+  only as the game starts asks first and starts it again (`restarts`).
 * `ps2host/libnet.h` - Sony's libnet client (sceInet*) answered with the
   PC's sockets: a port gives its wrappers' addresses.
 * `ps2host/logitech.h` - Logitech's wheel and headset modules, nothing

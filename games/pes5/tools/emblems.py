@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The clubs' own crests for PES 5: a folder of PNGs -> the emblems.bin that port/clubs.h reads.
 
-    python games/pes5/tools/emblems.py <folder> <folder that holds the save folder>/emblems.bin
+    python games/pes5/tools/emblems.py <folder> "<game's folder>/mods/<a name>/emblems.bin"
 
 A picture's name begins with its club's number in port/clubs.h ("41 Aston Villa.png"), and around the crest it is
 transparent. Each comes out in the disc's own two sizes and the way its artists made theirs: 62 of the 64 rows - or

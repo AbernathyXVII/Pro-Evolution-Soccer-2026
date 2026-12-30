@@ -76,7 +76,9 @@ struct GsDrawState {
     bool gouraud = true;                                 /* else the last vertex's colour */
     /* A sprite (PRIM 6): on a target drawn larger, sampled where the GS
        samples - at its pixel's centre - not between (a 2D blit's strips met
-       at seams of texels from beyond them). */
+       at seams of texels from beyond them) - and over whole pixels where its
+       sides are on them. Its six vertices: a, (b.x, a.y), (a.x, b.y), the
+       second again, b, the third again. */
     bool sprite = false;
     /* A sprite (PRIM 6) at any internal resolution: what blends by the
        destination's alpha in the shader (ShaderBlend). */

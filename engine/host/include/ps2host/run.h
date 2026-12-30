@@ -410,6 +410,9 @@ bool PumpWindow();
    the window opens with); and whether it is. */
 void SetWindowFullscreen(bool on);
 bool WindowFullscreen();
+/* Whether fullscreen is a borderless window (the "borderless" setting,
+   Display::SetBorderless). */
+void SetWindowBorderless(bool on);
 /* The refresh rate of the screen the window is on, in Hz (0 when not known,
    or no window). */
 float WindowRefreshRate();
@@ -491,18 +494,25 @@ void OpenPcMenu();
    own PC SETTINGS pages show (Burnout 3's GRAPHICS, MODS...), so either
    place changes them. `now` is the value's index among `values` (as shown,
    in capitals), `set` makes another the setting; `launcher`: chosen in the
-   launcher too (launcher.h). Added once, at start. */
+   launcher too (launcher.h); `restarts`: read only as the game starts, so the
+   panel asks first, then sets it and starts the game again. Added once, at
+   start. */
 struct PortOption {
     std::string page, name, help;
     std::vector<std::string> values;
-    int (*now)() = nullptr;
-    void (*set)(int) = nullptr;
+    std::function<int()> now;
+    std::function<void(int)> set;
     bool launcher = false;
+    bool restarts = false;
 };
 void AddPortOptions(const std::vector<PortOption>& options);
 const std::vector<PortOption>& PortOptions();
 /* A port's EXIT GAME: the run ends as when the window is closed. */
 void QuitGame();
+/* The same, and the program starts again (main.cpp; one a player started, not
+   a scripted run). */
+void RestartGame();
+bool GameRestarts();
 /* A port's look at the 2D on its way to the GS (VIF1 DIRECT, PATH2): each
    block of words, `from` the guest address of the first, before the GS takes
    it. A copy - the guest's packets stay as the game wrote them - on the EE

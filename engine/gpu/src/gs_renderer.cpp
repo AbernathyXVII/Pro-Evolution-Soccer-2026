@@ -2840,7 +2840,25 @@ void VulkanGsRenderer::UploadDepth(std::uint32_t zbp, std::uint32_t width, std::
     });
 }
 
+/* A sprite with its sides on whole pixels has the whole of those pixels, as at
+   the PS2's size. A pixel n reaches from n - 0.5 to n + 0.5 and is sampled at
+   n: drawn larger, a side at n went through its middle, and what had been in
+   the other half stayed (a coloured line beside a movie). */
+const GsVertex* WholePixels(const GsVertex* v, GsVertex* out) {
+    const float dx = v[4].x - v[0].x, dy = v[4].y - v[0].y;
+    const float s = dx != 0.0f ? 0.5f * (v[4].s - v[0].s) / dx : 0.0f;
+    const float t = dy != 0.0f ? 0.5f * (v[4].t - v[0].t) / dy : 0.0f;
+    for (int i = 0; i < 6; ++i) {
+        out[i] = v[i];
+        if (v[i].x == std::floor(v[i].x)) out[i].x -= 0.5f, out[i].s -= s;
+        if (v[i].y == std::floor(v[i].y)) out[i].y -= 0.5f, out[i].t -= t;
+    }
+    return out;
+}
+
 void VulkanGsRenderer::DrawTriangles(const GsDrawState& state, const GsVertex* v, std::size_t count) {
+    GsVertex whole[6];
+    if (state.sprite && count == 6) v = WholePixels(v, whole);
     RecordShuffle();
     if (!SameBatch(state, state_)) Flush();
     // A primitive sampling the target it draws into, where the batch has

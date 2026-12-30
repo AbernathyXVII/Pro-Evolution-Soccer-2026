@@ -16,8 +16,10 @@ Spanish (SLES-53544). What the tools take from it stays on your PC.
 - Every mode but the network one: single matches, Master League, League, Cup, Training, Edit and the options.
 - 30, 60 or 120 pictures a second at the same game speed, drawn by the graphics card with Vulkan.
 - Wide screens up to 21:9, which show more of the pitch instead of a stretched picture.
-- The real names of the competitions, clubs and stadiums. Their crests and logos are not here: the tools in
-  [games/pes5/tools](games/pes5/tools) make them from your own pictures.
+- The real names of the competitions, clubs and stadiums.
+- Mods: folders in `mods`, beside the program. ESC in the game, then Mods, turns each on or off; the game asks first,
+  because it starts again. One is there from the start, off until you turn it on: *Official crests and logos*, the clubs'
+  and the competitions' own. Their pictures are not in this repository: the build takes them from Wikipedia.
 - Every save, from Master League to replays and formations, goes in the folder `save` beside the program, as plain files.
 
 ## Build the game from your disc
@@ -45,7 +47,8 @@ Then:
 2. In that folder, drop your disc image on `build.bat`, or double click it and choose the image.
 3. Wait. It took 25 minutes on the PC it was tried on, and a slower one can take over an hour. If it stops, start it
    again: it goes on from there.
-4. The game is in the new folder `PES5`. Run `pes5.exe`; the `README.txt` beside it has the controls.
+4. The game is in the new folder `PES5`. Run `pes5.exe`; the `README.txt` beside it has the controls. You can play while
+   the build goes on for six minutes more, the first time, with the pictures of the mod.
 
 **Don't share `pes5.exe`: it holds the game's program, translated.**
 
@@ -64,5 +67,5 @@ in the folder `PES5`, stay as they are.
 This port's own code and notes are under the [MIT licence](LICENSE), and `engine/` is under its own
 [MIT licence](engine/LICENSE). Neither covers the game itself, which belongs to its owners.
 
-This project is not affiliated with, endorsed by or sponsored by Konami. *Pro Evolution Soccer* and the names of the
-competitions, clubs and stadiums belong to their owners.
+This project is not affiliated with, endorsed by or sponsored by Konami, a club or a competition. *Pro Evolution Soccer*
+and the names, crests and logos of the competitions, clubs and stadiums belong to their owners.

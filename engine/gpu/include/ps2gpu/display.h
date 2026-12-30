@@ -106,8 +106,12 @@ public:
     /* The window's height in the screen's pixels (0 when not known). */
     virtual std::uint32_t PixelHeight() const { return 0; }
 
-    /* Fullscreen (borderless, the desktop's resolution) or a window. */
+    /* Fullscreen (the desktop's resolution) or a window. */
     virtual void SetFullscreen(bool on) { (void)on; }
+    /* Fullscreen as a window without borders, as large as the screen: at the
+       desktop's own refresh, and the driver never gives it the screen alone.
+       Another window comes over it at once. Taken now if fullscreen. */
+    virtual void SetBorderless(bool on) { (void)on; }
     /* Fullscreen at the desktop's own refresh (a high frame rate that
        follows the screen: 144 Hz kept), not one the game's rate divides evenly
        (120 Hz on a 144 Hz screen, the default); taken again now if fullscreen. */

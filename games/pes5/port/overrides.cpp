@@ -15,6 +15,7 @@
 #include "competitions.h"
 #include "frame_rate.h"
 #include "logos.h"
+#include "mods.h"
 #include "widescreen.h"
 
 #include "ps2host/disc.h"
@@ -247,6 +248,7 @@ void RegisterGameOverrides() {
     ps2host::Disc::OnOpen([] {
         ItalianFiles();
         Pes5SecondCard();               // the command line has given slot 1's by now
+        mods::Find();
     });
     // PES puts these original IRXs in IOP memory and loads them through
     // loadfile.  The first exports libsd; the SDR layer uses that library and

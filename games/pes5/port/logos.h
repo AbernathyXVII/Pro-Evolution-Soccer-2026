@@ -3,17 +3,15 @@
  * Master League's walls, at the award ceremonies and, in relief, on a cup of the museum. Those of the Master League's
  * four leagues and of its divisions and cups are of the country whose name competitions.h gives them.
  *
- * The logos are their competitions': they are not here but in "logos.bin", in the folder that holds the memory card's,
- * made by games/pes5/tools/logos.py from the player's own pictures. One it does not have stays the disc's.
+ * The logos are their competitions': they are not here but in a mod (mods.h), in its "logos.bin", that
+ * games/pes5/tools/logos.py makes from pictures. One it does not have stays the disc's.
  */
 
 #pragma once
 
 #include "competitions.h"
+#include "mods.h"
 
-#include "ps2host/mc2.h"
-
-#include <filesystem>
 #include <fstream>
 #include <vector>
 
@@ -35,15 +33,15 @@ struct Logo { Head head; std::vector<u32> data; };
 
 inline const std::vector<Logo>& Logos() {
     static const std::vector<Logo> logos = [] {
-        namespace fs = std::filesystem;
         std::vector<Logo> read;
-        const fs::path card = fs::u8path(ps2host::mc2::CardDirectory(0));
-        std::ifstream file(fs::absolute(card).parent_path() / "logos.bin", std::ios::binary);
-        for (Logo logo; file.read(reinterpret_cast<char*>(&logo.head), sizeof logo.head);) {
-            if (logo.head.pixels > 512 * 512 || logo.head.palette > 1024) break;        // not one of ours
-            logo.data.resize((logo.head.pixels + logo.head.palette) / 4);
-            if (!file.read(reinterpret_cast<char*>(logo.data.data()), std::streamsize(logo.data.size() * 4))) break;
-            read.push_back(logo);
+        for (const auto& mod : mods::g_on) {
+            std::ifstream file(mod / "logos.bin", std::ios::binary);
+            for (Logo logo; file.read(reinterpret_cast<char*>(&logo.head), sizeof logo.head);) {
+                if (logo.head.pixels > 512 * 512 || logo.head.palette > 1024) break;    // not one of ours
+                logo.data.resize((logo.head.pixels + logo.head.palette) / 4);
+                if (!file.read(reinterpret_cast<char*>(logo.data.data()), std::streamsize(logo.data.size() * 4))) break;
+                read.push_back(logo);
+            }
         }
         return read;
     }();

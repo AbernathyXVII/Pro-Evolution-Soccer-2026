@@ -82,7 +82,7 @@ inline void Panel(lifted::Context& c) {
 struct Box {
     int left, top, right, bottom;
 };
-enum class Goes { kStays, kFills, kMiddle, kLeft, kRight };
+enum class Goes { kStays, kFills, kTitle, kMiddle, kLeft, kRight };
 
 // The side of the match's picture that what is at `box` is on, or the middle. What starts beyond the radar is on the
 // right however short it is: the power of a shot.
@@ -93,15 +93,15 @@ constexpr Goes Side(Box box) {
 }
 
 /* Where a strip goes in a wider picture, `box` in the 4:3 one: to its `side`. A `picture` behind the rest goes on
-   filling the screen, cut at the top and at the bottom, and so does what covers it all; the one in `front`, with
-   nothing over it, is shown whole. What comes in from beyond a side stays there. */
+   filling the screen, cut at the top and at the bottom, and so does what covers it all. The one in `front`, with
+   nothing over it, is the title: it fills it too, with no word cut. What comes in from beyond a side stays there. */
 constexpr Goes Where(Box box, bool picture, bool front, Goes side) {
     const int pixel = 16, start = kCentre - kHalf, end = kCentre + kHalf;
     if (box.right <= start || box.left >= end) return Goes::kStays;
     const bool tall = box.top < start + pixel && box.bottom > end - pixel;
     const bool across = box.left < start + pixel && box.right > end - pixel;
     const bool large = tall ? box.right - box.left > 450 * pixel : across && box.bottom - box.top > 300 * pixel;
-    if (large && !(picture && front)) return Goes::kFills;
+    if (large) return picture && front ? Goes::kTitle : Goes::kFills;
     const bool beyond = tall && !picture && (box.left < start - pixel || box.right > end + pixel);
     return !beyond ? side : (box.left + box.right) / 2 < kCentre ? Goes::kLeft : Goes::kRight;
 }
@@ -110,7 +110,7 @@ constexpr Box Pixels(float left, float top, float right, float bottom) {
     return {at(left), at(top), at(right), at(bottom)};
 }
 constexpr Box kScreen = Pixels(-0.5f, -0.5f, 511.5f, 511.4f), kCredits = Pixels(-0.5f, 48.0f, 511.5f, 633.3f);
-static_assert(Where(kScreen, true, true, Goes::kMiddle) == Goes::kMiddle);          // the title
+static_assert(Where(kScreen, true, true, Goes::kMiddle) == Goes::kTitle);
 static_assert(Where(kScreen, true, false, Goes::kMiddle) == Goes::kFills);          // a menu's background
 static_assert(Where(kCredits, false, false, Goes::kMiddle) == Goes::kFills);        // the player behind the credits
 static_assert(Side(Pixels(11.5f, 24.6f, 158.5f, 42.9f)) == Goes::kLeft);            // the time
@@ -186,8 +186,12 @@ inline void Place(const Strip& strip, Goes goes, int about, float k) {
     using ps2host::hud::Anchor;
     if (goes == Goes::kStays) return;
     const Box box = Around(strip);
-    if (goes == Goes::kFills) {         // from the top, if it starts there
-        const int still = box.top < kCentre - kHalf + 16 ? kCentre - kHalf : (box.top + box.bottom) / 2;
+    if (goes == Goes::kFills || goes == Goes::kTitle) {
+        int still = box.top < kCentre - kHalf + 16 ? kCentre - kHalf : (box.top + box.bottom) / 2;  // the top, if there
+        if (goes == Goes::kTitle) {     // cut to the lines its words are in, 56 to 434 of 448, and stretched
+            still = box.top + (box.bottom - box.top) * 4 / 5;
+            k = std::max(k, 27.0f / 32);
+        }
         for (u32 at : strip.at)
             generated::Write16(at + 2, u32(still + int(float(int(generated::ReadU16(at + 2)) - still) / k)));
         return;

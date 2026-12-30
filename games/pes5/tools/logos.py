@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The competitions' own logos for PES 5: a folder of PNGs -> the logos.bin that port/logos.h reads.
 
-    python games/pes5/tools/logos.py <folder> <folder that holds the save folder>/logos.bin
+    python games/pes5/tools/logos.py <folder> "<game's folder>/mods/<a name>/logos.bin"
 
 A logo has its competition's name ("FA Cup.png", the names are those in LOGOS and COUNTRIES) and around it is
 transparent: it comes out in the disc's own sizes as a club's crest does (emblems.py). With a size after the name ("Serie
@@ -85,12 +85,29 @@ def ready(picture: tuple) -> list:
             for i in range(0, len(picture[2]), 4)]
 
 
+def edged(picture: tuple) -> list:
+    """32 x 32 for the team selection: 27 pixels of logo in a dark edge of one and a half, as the disc's own three there."""
+    logo = {(i % 29 + 1, i // 29 + 1): colour for i, colour in enumerate(reduced(picture, 29)) if colour[3]}
+    near = {0: 1, 1: 1, 2: 0.85, 4: 0.35}                   # how dark, by the square of the distance
+    around = [(x, y, near[x * x + y * y]) for x in range(-2, 3) for y in range(-2, 3) if x * x + y * y in near]
+    out = []
+    for i in range(32 * 32):
+        x, y = i % 32, i // 32
+        r, g, b, a = logo.get((x, y), (0, 0, 0, 0))
+        dark = max(logo.get((x + dx, y + dy), (0, 0, 0, 0))[3] * much for dx, dy, much in around)
+        alpha = a + dark * (128 - a) / 128
+        out.append((round(r * a / alpha), round(g * a / alpha), round(b * a / alpha), round(alpha)) if alpha >= 0.5
+                   else (0, 0, 0, 0))
+    return out
+
+
 def data(path: str, side: int, plain: bool) -> tuple:
     """(pixels, palette) as the disc has them; `side` is 0 for a whole picture, that stays as it is."""
     with open(path, "rb") as file:
         picture = read_png(file.read())
     width, height = picture[:2]
-    pixels = ready(picture) if not side or (width, height) == (side, side) else reduced(picture, side)
+    pixels = (ready(picture) if not side or (width, height) == (side, side) else edged(picture) if side == 32
+              else reduced(picture, side))
     if side:
         width = height = side
     if (width, height) == (256, 16):                    # an award banner: 4 bits

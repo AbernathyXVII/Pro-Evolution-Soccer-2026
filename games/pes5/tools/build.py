@@ -125,7 +125,8 @@ def main(argv) -> int:
     if not os.path.exists(os.path.join(PLAY, "pc_settings.ini")):
         shutil.copy(os.path.join(GAME, "port", "pc_settings.ini"), PLAY)
     print("\nDone in %d minutes. The game is here:\n  %s" % ((time.time() - started) / 60,
-                                                           os.path.join(PLAY, "pes5.exe")))
+                                                           os.path.join(PLAY, "pes5.exe")), flush=True)
+    subprocess.run([sys.executable, os.path.join(HERE, "crests_mod.py"), image, PLAY])
     return 0
 
 

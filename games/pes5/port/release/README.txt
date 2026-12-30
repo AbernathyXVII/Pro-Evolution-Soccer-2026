@@ -34,7 +34,8 @@ Italian is on another disc, SLES-53545. If you have an image of that one too,
 choose ITALIAN: the launcher asks for it once, and copies its texts and commentary
 beside the game.
 
-Alt+Enter switches between a window and fullscreen.
+Alt+Enter switches between a window and fullscreen. For fullscreen as a borderless
+window, press Esc and choose it under Fullscreen.
 
 You can move this folder where you like, but not to Program Files: the game keeps
 its saves and settings in it.
@@ -55,10 +56,24 @@ Files beside the executable
   save\             every save: options, competitions, replays, formations...
                     ("slot2" in it is the memory card in slot 2)
   I_*.AFS           optional: the Italian texts and commentary, from their disc
-  emblems.bin       optional: the clubs' own crests, made from your pictures with
-                    games/pes5/tools/emblems.py in the source
-  logos.bin         optional: the competitions' own logos, made from your pictures
-                    with games/pes5/tools/logos.py in the source
+  mods\             the mods, one folder each (see below)
   *.log             what the last run did (useful in a bug report)
 
 Building again after an update replaces pes5.exe and this file, nothing else.
+
+
+Mods
+----
+
+Press Esc and choose Mods: there is a row for each folder in "mods". Turning one on
+or off starts the game again, so it asks first. Save before.
+
+"Official crests and logos" is there from the start, off: the clubs' and the
+competitions' own, where the disc has made-up ones. The build took them from
+Wikipedia. They belong to the clubs and to the competitions: do not share them.
+
+A mod of your own can have two files, made from your pictures with the tools in the
+source, games/pes5/tools:
+
+  emblems.bin       the clubs' crests (emblems.py)
+  logos.bin         the competitions' logos (logos.py)

@@ -32,6 +32,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <dxgi.h>
+#include <vulkan/vulkan_win32.h>
 #undef small            // rpcndr.h's, through the COM headers; SetRumble names a parameter so
 #pragma comment(lib, "dxgi.lib")
 #endif
@@ -217,6 +218,13 @@ public:
         if (Fullscreen()) SetFullscreen(true);
     }
     bool keep_refresh_ = false;         // SetKeepRefresh's
+    void SetBorderless(bool on) override {
+        if (borderless_ == on) return;
+        borderless_ = on;
+        if (Fullscreen()) SetFullscreen(true);
+    }
+    std::atomic<bool> borderless_{false};       // SetBorderless's
+    bool full_screen_exclusive_ = false;        // the driver has VK_EXT_full_screen_exclusive
     void SetGameRate(float hz) override {
         if (game_hz_ == hz) return;
         game_hz_ = hz;
@@ -575,14 +583,22 @@ bool VulkanDisplay::Init(const char* title, int width, int height) {
 
     // The instance, with the extensions SDL needs for its surface.
     Uint32 count = 0;
-    const char* const* extensions = SDL_Vulkan_GetInstanceExtensions(&count);
+    const char* const* wanted = SDL_Vulkan_GetInstanceExtensions(&count);
+    std::vector<const char*> extensions(wanted, wanted + count);
+    vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr);
+    std::vector<VkExtensionProperties> known(count);
+    vkEnumerateInstanceExtensionProperties(nullptr, &count, known.data());
+    bool capabilities2 = false;                 // what VK_EXT_full_screen_exclusive, below, needs
+    for (const VkExtensionProperties& e : known)
+        if (std::strcmp(e.extensionName, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME) == 0) capabilities2 = true;
+    if (capabilities2) extensions.push_back(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.pApplicationName = title;
     app.apiVersion = VK_API_VERSION_1_3;      // the GS renderer draws on this device too
     VkInstanceCreateInfo ici{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     ici.pApplicationInfo = &app;
-    ici.enabledExtensionCount = count;
-    ici.ppEnabledExtensionNames = extensions;
+    ici.enabledExtensionCount = std::uint32_t(extensions.size());
+    ici.ppEnabledExtensionNames = extensions.data();
     if (!Check(vkCreateInstance(&ici, nullptr, &instance_), "vkCreateInstance")) return false;
     volkLoadInstance(instance_);
     if (!SDL_Vulkan_CreateSurface(window_, instance_, nullptr, &surface_)) {
@@ -633,18 +649,23 @@ bool VulkanDisplay::Init(const char* title, int width, int height) {
     qci.queueFamilyIndex = family_;
     qci.queueCount = 1;
     qci.pQueuePriorities = &priority;
-    const char* device_extensions[2] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME, nullptr};
+    const char* device_extensions[3] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
     std::uint32_t device_extension_count = 1;
     {
-        // NVIDIA's low latency (its boost: SetGpuBoost), where the driver has it.
+        // NVIDIA's low latency (its boost: SetGpuBoost), where the driver has
+        // it, and what keeps the driver from giving a window the screen alone.
         std::uint32_t count = 0;
         vkEnumerateDeviceExtensionProperties(gpu_, nullptr, &count, nullptr);
         std::vector<VkExtensionProperties> offered(count);
         vkEnumerateDeviceExtensionProperties(gpu_, nullptr, &count, offered.data());
-        for (const VkExtensionProperties& e : offered)
+        for (const VkExtensionProperties& e : offered) {
             if (std::strcmp(e.extensionName, VK_NV_LOW_LATENCY_2_EXTENSION_NAME) == 0) low_latency_ = true;
+            if (capabilities2 && std::strcmp(e.extensionName, "VK_EXT_full_screen_exclusive") == 0)
+                full_screen_exclusive_ = true;
+        }
         if (const char* env = std::getenv("PS2HOST_GPU_BOOST"); env && env[0] == '0') low_latency_ = false;
         if (low_latency_) device_extensions[device_extension_count++] = VK_NV_LOW_LATENCY_2_EXTENSION_NAME;
+        if (full_screen_exclusive_) device_extensions[device_extension_count++] = "VK_EXT_full_screen_exclusive";
     }
     // What the GS renderer needs, for when it draws on this device
     // (SharedGpu): dynamic rendering, and dual-source blending if there is any.
@@ -780,6 +801,12 @@ bool VulkanDisplay::CreateSwapchain() {
     VkSwapchainLatencyCreateInfoNV latency{VK_STRUCTURE_TYPE_SWAPCHAIN_LATENCY_CREATE_INFO_NV};
     latency.latencyModeEnable = VK_TRUE;
     if (low_latency_) sci.pNext = &latency;
+#ifdef _WIN32
+    VkSurfaceFullScreenExclusiveInfoEXT never{VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT};
+    never.fullScreenExclusive = VK_FULL_SCREEN_EXCLUSIVE_DISALLOWED_EXT;
+    never.pNext = const_cast<void*>(sci.pNext);
+    if (full_screen_exclusive_ && borderless_) sci.pNext = &never;
+#endif
     VkSwapchainKHR created = VK_NULL_HANDLE;
     if (!Check(vkCreateSwapchainKHR(device_, &sci, nullptr, &created), "vkCreateSwapchainKHR")) return false;
     DestroySwapchain();
@@ -1892,11 +1919,13 @@ const SDL_DisplayMode* EvenMode(SDL_Window* window, float game_hz) {
 void VulkanDisplay::SetFullscreen(bool on) {
     if (!window_) return;
     if (on) {
-        const SDL_DisplayMode* mode = keep_refresh_ ? nullptr : EvenMode(window_, game_hz_);
+        const SDL_DisplayMode* mode = keep_refresh_ || borderless_ ? nullptr : EvenMode(window_, game_hz_);
         SDL_SetWindowFullscreenMode(window_, mode);
         if (mode)
             std::fprintf(stderr, "[display] fullscreen at %dx%d, %.2f Hz\n", mode->w, mode->h,
                          double(mode->refresh_rate));
+        else if (borderless_)
+            std::fprintf(stderr, "[display] fullscreen in a borderless window\n");
         else if (keep_refresh_)
             if (const SDL_DisplayMode* desktop = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(window_)))
                 std::fprintf(stderr, "[display] fullscreen at the screen's own %.2f Hz (frame rate DISPLAY)\n",

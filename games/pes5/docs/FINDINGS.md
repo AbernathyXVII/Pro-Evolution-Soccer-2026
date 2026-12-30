@@ -956,7 +956,7 @@ The eight roads drawn by the GPU, 3,433 pictures, were compared with the softwar
 differ in more than 0.1% of the pixels. One is loads and fades, where the old references draw only the last
 four frames; they agree when every frame is drawn. The other is the thin frame of the emblem editor: a line
 halfway between two pixels goes to the right one in software and to the left one on the GPU, and which the
-PS2 takes is not known. Five things were wrong on the way there, all in the engine:
+PS2 takes is not known. Six things were wrong, all in the engine:
 
 - The text of "Connect to network" was torn. A texture's memory was counted as so many bytes in a row, but
   it is laid out in pages and ends where the last one does (`Memory::EndBlock`).
@@ -969,6 +969,10 @@ PS2 takes is not known. Five things were wrong on the way there, all in the engi
   same Z. gs.frag now cuts the fraction. Some close-ups still have shorts showing through the hem of the shirt,
   the same in both renderers: the two have the same Z there and the shorts are drawn after.
 - The window left out the bottom of the picture: it showed 448 lines at most, NTSC's, and this game draws 512.
+- A column of coloured pixels stood at the left of the opening film. The film is in strips that start on a whole
+  pixel, and a pixel n reaches from n - 0.5 to n + 0.5. Drawn at a higher resolution the first strip went from the
+  middle of its pixel, and the other half kept what was there. A sprite with its sides on whole pixels has the whole
+  of them now (`WholePixels`).
 - The first start on a PC stood still for 47 seconds. The driver was compiling the whole shader, twice: it
   held 32 copies of the texture filter, one for each call. With the calls in loops it takes half a second.
   The port also names the seven blends the game uses (`SetGpuPipelineHints`), so their shaders are ready
@@ -979,7 +983,9 @@ and plugged in again, or gone for good) went again on it, with fake XInput pads.
 plugged in before or after the start; no PlayStation pad has been tried, nor two real ones.
 
 Fullscreen takes twice the game's rate where the screen has it, or the same: 120 or 60 Hz. With `vrr` on it stays at
-the desktop's own. While the game ran at 50 it took 100 Hz on a real 2560x1440 screen. That screen has a variable
+the desktop's own. So it does as a borderless window, the panel's other choice (`borderless`): and there Vulkan is told
+that the driver may not give the game the screen alone (VK_EXT_full_screen_exclusive), as it does by itself with a
+window as large as the screen. While the game ran at 50 it took 100 Hz on a real 2560x1440 screen. That screen has a variable
 refresh, so it follows the pictures while the game's clock tries to follow it (refresh_lock.h). The clock was meant to
 give up after ten seconds, but the count started again whenever the screen's timing was lost, every second or two, and
 the speed wavered by up to half a percent. The count now goes on across those losses. A simulated screen gave the same
@@ -1111,8 +1117,8 @@ still in memory.
 ## The clubs' names and crests
 
 69 clubs are on the disc without a licence, with a name, three letters and an emblem that Konami made up. Since
-2026-12-27 they have their own (clubs.h), and 22 stadiums have their names. A name or an emblem made in Edit stays, and
-nothing of a save changes.
+2026-12-27 they have their own (clubs.h), the emblem with a mod, and 22 stadiums have their names. A name or an emblem
+made in Edit stays, and nothing of a save changes.
 
 - The table of the teams is at 0x003A6D80, 16 bytes each: the name, the letters, the nationality, the emblem (the team
   less 0x40) and flags, of which the lowest says licensed. Name and letters are pointers, so ours go in before main
@@ -1132,8 +1138,8 @@ nothing of a save changes.
   but every picture gets a copy, so each crest has its own. Whatever shows an emblem starts from there: the menus, the
   flags, the pitch, the score.
 
-The crests belong to the clubs, so they are not in the repository. The game reads them from emblems.bin, beside the save
-folder, and a club that is not in it keeps the disc's emblem. tools/emblems.py makes the file from a folder of PNGs, with
+The crests belong to the clubs, so they are not in the repository. The game reads them from a mod's emblems.bin (see
+"Mods"), and a club that is not in it keeps the disc's emblem. tools/emblems.py makes the file from a folder of PNGs, with
 the measures of the licensed ones: 62 of 64 rows (30 of 32), 7/8 as wide as they are, since 512x448 fills a 4:3 screen.
 
 Seen with them: every club in Select team, the strips, the formation, the match from its title to half time, League's
@@ -1149,7 +1155,7 @@ game draws other random numbers. With the disc's own name given in the same way 
 
 The disc has 30. Three are real (Lega Calcio's, the Eredivisie's, the Spanish league's), three are of competitions
 that do not exist (the International League, its cup, the Konami Cup), and Konami made up the other 24. Since
-2026-12-28 those are the real ones (logos.h). Where a made-up name is drawn in a picture it is the real one too: the
+2026-12-28 a mod can have the real ones (logos.h). Where a made-up name is drawn in a picture it is the real one too: the
 award banners, the WEFA behind the Champions League's menu, on its trophy and on its cup in the museum, the MASTER
 SHIELD on the Europa League's.
 
@@ -1173,8 +1179,8 @@ SHIELD on the Europa League's.
   the texture's u and v), then the strips' indices, where 0x8000 is for one that draws no triangle. The normals look
   inwards, and which way a triangle turns goes with its last index's place, even or odd.
 
-The logos belong to the competitions, so they are not in the repository. The game reads them from logos.bin, beside
-the save folder, and one that is not in it stays the disc's. tools/logos.py makes the file from a folder of PNGs. The
+The logos belong to the competitions, so they are not in the repository. The game reads them from a mod's logos.bin,
+and one that is not in it stays the disc's. tools/logos.py makes the file from a folder of PNGs. The
 emblems of Division 1 and 2 in the museum and those of the online divisions are always the disc's, because no career
 there says which country it is.
 
@@ -1185,6 +1191,21 @@ the finals of the EURO, the Africa Cup of Nations, the Copa América and the Asi
 
 Against the references made before, the roads' 3,442 pictures are the same without logos.bin. With it 102 are not, and
 only where a logo is.
+
+## Mods
+
+A mod is a folder in `mods`, beside the save folder, and the settings panel's page Mods has a row for each (mods.h). It
+is off until the player turns it on: `mod.<its name>` in pc_settings.ini. What it has is read once, so the panel asks,
+and on a yes the program starts again. Two things can be in it, emblems.bin and logos.bin. If two mods that are on have
+the same crest or logo, the one of the first, by name, is taken.
+
+"Official crests and logos" is the one mod the repository has, and it has its list, not its pictures
+(tools/crests_mod.py): where each crest and logo of 2005 is on Wikipedia. build.py runs it last. It takes the files as
+they were on 2026-12-28, whatever has replaced them since, one every three seconds. Stars for titles won later go, and
+so do the marks (c) and TM, and a name too small to be read. Three leagues' logos come from the disc itself. The mod has
+the 69 crests, and the logos of the menus, of the openings, of Select team and of the museum. What the disc draws with
+a made-up logo or name inside stays: four walls, the award banners, the Champions League's trophy and the relief on its
+cup. For those logos.py takes ready pictures.
 
 ## A wider picture
 
@@ -1212,7 +1233,9 @@ With 4:3 nothing changes.
 - The marks over the players that somebody commands are in the group of the radar's dots, but stand where the view has
   the player. They are 16 sprites, eight triangles and eight digits, with their pointers at 0x00CAA924.
 - A picture as large as the screen goes on filling it, cut at the top and at the bottom, if it is behind something. If
-  nothing is over it (the title, at distance 0) it is shown whole, with black at its sides.
+  nothing is over it (at distance 0) it is the title, and it has words from line 56 to 434 of its 448: it fills the
+  screen too, but no more is cut than what is beyond them, and it is stretched for the rest, by an eighth at 16:9. Until
+  2026-12-30 it was shown whole, with black at its sides.
 - A player shown in a panel, as in Edit, is drawn in three dimensions and cut at the panel's sides by an element of its
   own, drawn by 0x00152E90, with the scissor at +0x58.
 - The opening film is about 1.94:1, a wide picture with black above and below: 288 lines of the screen's 448, or at 50

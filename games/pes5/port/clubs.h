@@ -3,17 +3,15 @@
  * names. A name, a crest or a stadium's name the player gave in Edit stays, and nothing of a save changes: the game keeps
  * there only what the player gave.
  *
- * The crests are their clubs': they are not here but in "emblems.bin", in the folder that holds the memory card's, made
- * by games/pes5/tools/emblems.py from the player's own pictures. A club it does not have keeps the disc's emblem.
+ * The crests are their clubs': they are not here but in a mod (mods.h), in its "emblems.bin", that
+ * games/pes5/tools/emblems.py makes from pictures. A club it does not have keeps the disc's emblem.
  */
 
 #pragma once
 
 #include "competitions.h"
+#include "mods.h"
 
-#include "ps2host/mc2.h"
-
-#include <filesystem>
 #include <fstream>
 #include <vector>
 
@@ -168,11 +166,11 @@ static_assert(sizeof(Crest) == 4 + 4096 + 1024 + 1024 + 1024);
 
 inline const std::vector<Crest>& Crests() {
     static const std::vector<Crest> crests = [] {
-        namespace fs = std::filesystem;
         std::vector<Crest> read;
-        const fs::path card = fs::u8path(ps2host::mc2::CardDirectory(0));
-        std::ifstream file(fs::absolute(card).parent_path() / "emblems.bin", std::ios::binary);
-        for (Crest crest; file.read(reinterpret_cast<char*>(&crest), sizeof crest);) read.push_back(crest);
+        for (const auto& mod : mods::g_on) {
+            std::ifstream file(mod / "emblems.bin", std::ios::binary);
+            for (Crest crest; file.read(reinterpret_cast<char*>(&crest), sizeof crest);) read.push_back(crest);
+        }
         return read;
     }();
     return crests;
