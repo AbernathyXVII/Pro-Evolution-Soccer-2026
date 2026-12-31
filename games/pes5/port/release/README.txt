@@ -44,7 +44,8 @@ choose Quit game: it asks first.
 
 Details, in the same settings, can be set to Improved: sharp letters, sharper grass
 far away, smooth edges and whole nets, with the game's own textures and colours. It
-asks more of the graphics card.
+asks more of the graphics card. HD text, below it, turns the sharp letters alone on
+or off.
 
 You can move this folder where you like, but not to Program Files: the game keeps
 its saves and settings in it.

@@ -2959,6 +2959,28 @@ void DetailsSupersampleUnlessAntialiasingIsSet() {
     Check(ps2host::SupersamplingFactor() == 1, "details: an antialiasing setting stays the player's");
 }
 
+void HdTextIsAsDetailsUntilSet() {
+    const auto row = [] {
+        const std::vector<ps2host::PcSetting> rows = ps2host::PcSettings();
+        const auto found = std::find_if(rows.begin(), rows.end(), [](const auto& s) { return s.label == "HD TEXT"; });
+        return found == rows.end() ? -1 : int(found - rows.begin());
+    };
+    Check(row() < 0, "HD text: no row in a game that has declared no letters");
+    ps2host::Lettering letters{};
+    letters.fonts.resize(1);
+    ps2host::SetGpuLetters(letters);
+    ps2host::RunSetting("details", "original");
+    Check(row() >= 0 && !ps2host::HdText(), "HD text: off with the original details");
+    ps2host::RunSetting("details", "improved");
+    Check(ps2host::HdText(), "HD text: on with improved ones");
+    ps2host::StepPcSetting(row(), 1);
+    Check(!ps2host::HdText() && ps2host::DetailsImproved(), "HD text: as the player sets it, the details left alone");
+    ps2host::StepPcSetting(row(), 1);
+    ps2host::RunSetting("details", "original");
+    Check(ps2host::HdText(), "HD text: and so without the improved details");
+    ps2host::SetGpuLetters({});
+}
+
 /* The picture half way between two steps, from their lists: the ground, players all of one model, and a sprite the
    game put on the screen itself. The camera moves along x. */
 void StepsBlendHalfWay() {
@@ -3054,6 +3076,7 @@ int main() {
     BlanksLockToTheScreen();
     BindingsKeepAndSwap();
     DetailsSupersampleUnlessAntialiasingIsSet();
+    HdTextIsAsDetailsUntilSet();
     HudAnchorsAndPlaces();
     LibnetSendsDatagrams();
     OverlaysRunWhatIsLoaded();

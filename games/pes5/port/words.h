@@ -1,9 +1,9 @@
 /*
- * The game's lettering, for the engine to draw with sharp edges while "Details" is "Improved" (SetGpuLetters): its
- * font, and the words in its 2D pictures - the menus' headings, the buttons' names, the positions, the shirts' numbers
- * on a list. A picture is known by its texels' checksum - one a language (English, French, German, Spanish, Italian)
- * where its words are the language's - and its words are in the boxes: x0, y0, x1, y1 in its texels, then 1 for letters
- * darker than what is under them, 2 for outlined ones, 3 for both. What is not here is drawn as the game has it.
+ * The game's lettering, for the engine to draw with sharp edges while "HD text" is on (SetGpuLetters): its font, and
+ * the words in its 2D pictures - the menus' headings, the buttons' names, the positions, the shirts' numbers on a list.
+ * A picture is known by its texels' checksum - one a language (English, French, German, Spanish, Italian) where its
+ * words are the language's - and its words are in the boxes: x0, y0, x1, y1 in its texels, then 1 for letters darker
+ * than what is under them, 2 for outlined ones, 3 for both. What is not here is drawn as the game has it.
  */
 
 #pragma once

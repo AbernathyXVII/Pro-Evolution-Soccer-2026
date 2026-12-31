@@ -51,6 +51,7 @@ constexpr PanelWords kPanelWords[] = {
     {"GPU boost", "Boost GPU", "GPU-Boost", "Boost GPU", "Boost GPU"},
     {"Details", "Détails", "Details", "Dettaglio", "Detalle"},
     {"Improved", "Améliorés", "Verbessert", "Migliorato", "Mejorado"},
+    {"HD text", "Textes HD", "HD-Schrift", "Scritte HD", "Textos HD"},
     {"Volume", "Volume", "Lautstärke", "Volume", "Volumen"},
     {"Launcher", "Lanceur", "Launcher", "Launcher", "Lanzador"},
     {"When needed", "Si nécessaire", "Bei Bedarf", "Quando serve", "Cuando haga falta"},

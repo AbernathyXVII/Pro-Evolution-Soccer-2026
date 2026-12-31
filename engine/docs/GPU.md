@@ -325,9 +325,10 @@ environment):
   screen, trilinear and anisotropic (tag bit 1;
   `PS2HOST_MODERN_TEXTURES=1` for a replay).
 - `SetWindowDetails("improved")` (the settings panel's "Details"): the
-  anisotropic filter on what the game mipmaps (`SetGpuTextureFilter`),
-  supersampling, `ssaa2`, unless `antialiasing` is set, and the letters of
-  `SetGpuLetters` sharp.
+  anisotropic filter on what the game mipmaps (`SetGpuTextureFilter`) and
+  supersampling, `ssaa2`, unless `antialiasing` is set.
+- `SetWindowHdText(on)` (the panel's "HD text", the setting `hd_text`; until
+  it is set, on with improved details): the letters of `SetGpuLetters` sharp.
 - `SetGpuLetters(lettering)`: what in a game's 2D pictures is lettering - its
   fonts (by their CLUTs' alphas), the pictures with words in them (by their
   texels' checksum, the first number `PS2HOST_TEXTURE_DUMP` names a texture

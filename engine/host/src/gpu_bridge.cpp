@@ -91,6 +91,7 @@ std::atomic<bool> g_letters{false};     // ShowGpuLetters'
 }  // namespace
 
 void SetGpuLetters(Lettering lettering) { g_lettering = std::move(lettering); }
+bool GpuLettersDeclared() { return !g_lettering.fonts.empty() || !g_lettering.pictures.empty(); }
 void ShowGpuLetters(bool on) { g_letters = on; }
 
 namespace {
@@ -2424,7 +2425,7 @@ bool StartGpuRenderer(std::string* error, GpuMode mode, bool show) {
     g_bridge = &bridge;
     OpenTexturePack();
     if (DetailsImproved()) SetGpuTextureFilter(4, 16);
-    ShowGpuLetters(DetailsImproved());
+    ShowGpuLetters(HdText());
     bridge.primary = mode == GpuMode::Primary;
     // The CPU's waits for the GPU, on the profiler's timeline, by why.
     ps2gpu::SetGpuWaitObserver([](const char* why, std::uint64_t from_ns, std::uint64_t to_ns) {

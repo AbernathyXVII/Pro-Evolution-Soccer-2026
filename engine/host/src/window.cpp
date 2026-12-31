@@ -908,11 +908,17 @@ u32 SupersamplingFactor() {
 }
 
 bool DetailsImproved() { return Setting("details") == "improved"; }
+bool HdText() { return SettingOn("hd_text", DetailsImproved()); }
+
+void SetWindowHdText(bool on) {
+    SetSettingOn("hd_text", on);
+    ShowGpuLetters(on);
+}
 
 void SetWindowDetails(const std::string& details) {
     SetSetting("details", details);
     SetGpuTextureFilter(DetailsImproved() ? 4 : 0, 16);
-    ShowGpuLetters(DetailsImproved());
+    ShowGpuLetters(HdText());
 #ifdef PS2HOST_VULKAN
     if (g_display) g_display->SetAntiAliasing(DisplayAntiAliasing(AntiAliasingWanted()));
 #endif

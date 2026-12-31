@@ -178,6 +178,10 @@ const std::vector<Choice>& Choices() {
          [] { return std::string(DetailsImproved() ? "improved" : "original"); },
          [](const std::string& v) { SetWindowDetails(v); },
          "DETAILS", {"ORIGINAL", "IMPROVED"}, "Sharper textures far away, smooth edges, thin lines whole."},
+        {"HD text", {"off", "on"}, {"Off", "On"},
+         [] { return OnOff(HdText()); },
+         [](const std::string& v) { SetWindowHdText(v == "on"); },
+         "HD TEXT", {"OFF", "ON"}, "The game's letters with sharp edges on a large screen."},
         {"Volume", kPercents, kPercents,
          [] { return std::to_string(AudioVolume()) + "%"; },
          [](const std::string& v) { SetAudioVolume(std::atoi(v.c_str())); },
@@ -201,7 +205,8 @@ const std::string& Stepped(const Choice& c, int step) {
     return c.values[std::size_t(c.scale ? std::clamp(at, 0, count - 1) : (at % count + count) % count)];
 }
 
-// The engine's rows shown: a texture pack's only when one is loaded.
+// The engine's rows shown: a texture pack's only when one is loaded, HD text's
+// where a game has declared its letters.
 std::vector<int> Rows() {
     std::vector<int> rows;
     const auto& c = Choices();
@@ -212,6 +217,7 @@ std::vector<int> Rows() {
         if (label == "Frame rate" && HighFpsOwnRate() != 30.0) continue;
         if (label == "Frame rate " && HighFpsOwnRate() != 60.0) continue;
         if (label == "Frame rate  " && !PictureRatesOffered()) continue;
+        if (label == "HD text" && !GpuLettersDeclared()) continue;
         if (label != "Texture pack" || texture_pack::Count()) rows.push_back(i);
     }
     return rows;

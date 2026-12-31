@@ -1040,7 +1040,8 @@ what the game already holds and adds nothing of its own:
   samples). The grass keeps its grain up to the far side instead of turning into one flat green, in the same colours.
 - The picture is drawn twice as large again in each direction and averaged down. Edges are smooth, and thin things such
   as a goal's net or the pitch's lines are whole.
-- The letters have sharp edges, in the menus and over a match (below).
+- The letters have sharp edges, in the menus and over a match (below). "HD text", the next row, turns this on or off by
+  itself; until the player sets it, it goes as "Details" does.
 
 Between the two the pitch's mean colour moves by 2 or 3 levels in 255, and the panels do not change. There is no better
 model of a player to switch on: the game draws its most detailed one at every distance.

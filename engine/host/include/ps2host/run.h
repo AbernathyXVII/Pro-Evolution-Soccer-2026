@@ -472,10 +472,13 @@ u32 SupersamplingFactor();
    "improved" - what the game's own textures and models hold, shown: mipmapped
    textures filtered anisotropically (the grass of a pitch seen along it), and
    supersampling, "ssaa2" where "antialiasing" is not set (thin things whole,
-   a net; edges smooth), and the letters a game has declared sharp
-   (SetGpuLetters). */
+   a net; edges smooth). */
 void SetWindowDetails(const std::string& details);
 bool DetailsImproved();
+/* The letters a game has declared drawn sharp (SetGpuLetters; the "hd_text"
+   setting): not set, on with improved details and off with the original. */
+void SetWindowHdText(bool on);
+bool HdText();
 /* A line after the window's title (a game's tool says what it is doing);
    empty for the title alone. */
 void SetWindowStatus(const std::string& status);
@@ -746,9 +749,9 @@ bool FramePacingDefault();
 void SetGpuPipelineHints(const u32* keys, std::size_t count);
 /* The letters in a game's 2D pictures, made for the PS2's 448 lines: drawn as
    shapes at the target's own pixels, the same letters with sharp edges, while
-   "details" is "improved" (gs.frag's Letters and Words). What is not declared
-   is drawn as it was, and what is around the words. Called as the game's
-   overrides register. */
+   HdText (gs.frag's Letters and Words). What is not declared is drawn as it
+   was, and what is around the words. Called as the game's overrides
+   register. */
 struct LetterBox {
     u16 x0, y0, x1, y1;         // in texels, x1 and y1 past the last
     u8 kind;                    // 0 letters brighter than what is under them, 1 darker; + 2 outlined
@@ -771,6 +774,7 @@ struct Lettering {
     std::vector<LetterSign> signs;
 };
 void SetGpuLetters(Lettering lettering);
+bool GpuLettersDeclared();
 void ShowGpuLetters(bool on);
 /* A game's tag on the GPU's draws that sample the texture at TBP
    (ps2gpu::GsDrawState::tag; 0 none): bit 0 a car's paint reflecting a
