@@ -210,6 +210,7 @@ bool OpenGdiWindow(const wchar_t* title, int width, int height) {
     wc.lpfnWndProc = WindowProc;
     wc.hInstance = GetModuleHandleW(nullptr);
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    wc.hIcon = LoadIconW(wc.hInstance, MAKEINTRESOURCEW(1));                // the port's, when it has one
     wc.lpszClassName = L"ps2host";
     RegisterClassW(&wc);
     RECT r = {0, 0, width, height};
