@@ -1281,8 +1281,8 @@ void TextureSentAgainGetsItsFile() {
     std::error_code ignored;
     fs::remove(file, ignored);
 }
-/* The words of a picture a game has declared, and the signs it puts together on a page, are drawn with sharp edges
-   where they are drawn larger; as they were while that is off. Through the GS and the renderer of the test above. */
+/* The words of a picture a game has declared, the signs it puts together on a page and its fonts are drawn with sharp
+   edges where they are drawn larger; as they were while that is off. Through the GS and the renderer of the test above. */
 void DeclaredLettersAreSharp() {
     using namespace ps2host::gs;
     if (!ps2host::GpuPrimary()) return;
@@ -1295,10 +1295,10 @@ void DeclaredLettersAreSharp() {
         return block | u64(2) << 14 | u64(PSMT8) << 20 | u64(4) << 26 | u64(4) << 30 | u64(1) << 34 | u64(1) << 35 |
                u64(palette) << 37 | u64(1) << 61;
     };
-    const auto send = [&](u32 block, u32 width, u32 psm) {
+    const auto send = [&](u32 block, u32 width, u32 psm, u32 w = 16, u32 h = 16) {
         gs.WriteRegister(0x50, u64(block) << 32 | u64(width) << 48 | u64(psm) << 56);   // BITBLTBUF
         gs.WriteRegister(0x51, 0);                                                      // TRXPOS
-        gs.WriteRegister(0x52, 16 | u64(16) << 32);                                     // TRXREG
+        gs.WriteRegister(0x52, w | u64(h) << 32);                                       // TRXREG
         gs.WriteRegister(0x53, 0);                                                      // TRXDIR: host to local
     };
     const auto upload = [&](u32 block) {
@@ -1309,8 +1309,9 @@ void DeclaredLettersAreSharp() {
         gs.WriteRegister(0x06, tex0(block));
         return ps2host::texture_pack::NameOf(gs.memory, tex0(block), 0, 0, gs.Clut().data());
     };
-    // Four times as large: the pixels of a row in its upper half, and of one in its lower, neither dark nor light.
-    const auto soft = [&] {
+    // Four times as large: the pixels of a row in its upper half, and of one in its lower, neither dark nor light - or,
+    // of their alpha (from bit 24), neither nothing nor 128.
+    const auto soft = [&](u32 shift = 0) {
         gs.WriteRegister(0x4C, page / 32 | u64(1) << 16 | u64(PSMCT32) << 24);          // FRAME: 64 wide
         gs.WriteRegister(0x40, u64(63) << 16 | u64(63) << 48);                          // SCISSOR
         gs.WriteRegister(0x14, 1 << 5 | 1 << 6);                                        // TEX1: bilinear
@@ -1327,7 +1328,7 @@ void DeclaredLettersAreSharp() {
             gs.WriteRegister(0x53, 1);                                                  // local to host
             u32 row[64] = {};
             gs.TakeDownload(reinterpret_cast<std::uint8_t*>(row), sizeof row);
-            for (u32 pixel : row) n[half] += (pixel & 0xFF) > 4 && (pixel & 0xFF) < 0xFB;
+            for (u32 pixel : row) n[half] += (pixel >> shift & 0xFF) > 4 && (pixel >> shift & 0xFF) < (shift ? 0x7Cu : 0xFBu);
         }
         return n;
     };
@@ -1351,7 +1352,29 @@ void DeclaredLettersAreSharp() {
     upload(0x2440);
     n = soft();
     Check(n[0] <= 6 && n[1] >= 12, "a sign on a page is found by its texels, and is sharp alone");
+    // A font's page, 16 x 16 at 4 bits, by its CLUT's alphas. The 16 entries, a quarter of a block, go into one the GPU
+    // has drawn: what the game sends there is known all the same.
+    letters.fonts = {{0, 19, 37, 55, 73, 91, 110, 128}};
+    ps2host::SetGpuLetters(letters);
+    static const u8 glyph[16] = {0, 0, 0x30, 0x77, 0x77, 0x03, 0, 0, 0, 0, 0x30, 0x77, 0x77, 0x03, 0, 0};
+    send(0x2480, 2, PSMT4);
+    for (int y = 0; y < 16; y += 2) gs.Image(glyph, 1);
+    gs.WriteRegister(0x4C, palette / 32 | u64(1) << 16 | u64(PSMCT32) << 24);           // a sprite over the palette
+    gs.WriteRegister(0x40, u64(63) << 16 | u64(31) << 48);
+    gs.WriteRegister(0x00, 6);
+    gs.WriteRegister(0x05, 0);
+    gs.WriteRegister(0x05, 1024 | 512 << 16);
+    u32 inks[16] = {};
+    for (int i = 0; i < 8; ++i) inks[i] = u32(letters.fonts[0][std::size_t(i)]) << 24 | 0xFFFFFF;
+    send(palette, 1, PSMCT32, 8, 2);
+    gs.Image(reinterpret_cast<const u8*>(inks), 4);
+    gs.WriteRegister(0x06, 0x2480 | u64(2) << 14 | u64(PSMT4) << 20 | u64(4) << 26 | u64(4) << 30 | u64(1) << 34 |
+                               u64(1) << 35 | u64(palette) << 37 | u64(1) << 61);
+    n = soft(24);
+    Check(n[0] <= 6 && n[1] <= 6, "a font is found by its CLUT, though the GPU drew where the game sends it");
     ps2host::ShowGpuLetters(false);
+    n = soft(24);
+    Check(n[0] >= 12 && n[1] >= 12, "and is as it was with the letters off");
     ps2host::SetGpuLetters({});
 }
 #endif

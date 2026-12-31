@@ -325,6 +325,9 @@ struct Bridge {
     // 256-byte block, which copy is current.
     enum : u8 { kSame = 0, kCpuNewer = 1, kGpuNewer = 2 };
     std::vector<u8> blocks = std::vector<u8>(16384, kSame);
+    // Of a block the GPU holds newer, the words (a bit each) the game has sent
+    // since the GPU drew there: the CPU has those too (ApplyPatch).
+    std::vector<u64> sent = std::vector<u64>(16384, 0);
     u64 downloads = 0, uploads = 0;  // blocks copied GPU -> CPU, CPU -> GPU
     // Why blocks came back to the CPU (PS2HOST_GPU_LOG): 0 a texture decoded,
     // 1 the GS model reading, 2 the GS model writing.
@@ -534,8 +537,9 @@ void WriteBack(Bridge& b, Owned& o) {
     if (!done && gs::TheGs().trace) std::fprintf(gs::TheGs().trace_out, "[gpu]   (nothing to write back)\n");
     if (done) {
         ++b.write_backs;
-        std::fill(b.blocks.begin() + std::min(o.dirty_begin, 16384u),
-                  b.blocks.begin() + std::min(o.dirty_end, 16384u), Bridge::kGpuNewer);
+        const u32 begin = std::min(o.dirty_begin, 16384u), end = std::min(o.dirty_end, 16384u);
+        std::fill(b.blocks.begin() + begin, b.blocks.begin() + end, Bridge::kGpuNewer);
+        std::fill(b.sent.begin() + begin, b.sent.begin() + end, 0);
     }
     o.dirty_begin = ~0u;
     o.dirty_end = 0;
@@ -638,6 +642,7 @@ void ApplyPatch(Bridge& b) {
         u32 value;
         std::memcpy(&value, memory + std::size_t(word) * 4, 4);
         words.insert(words.end(), {word, value, mask});
+        if (mask == 0xFFFFFFFFu) b.sent[word / 64] |= 1ull << word % 64;
     }
     b.renderer->MemoryPatch(words.data(), masks.size());
     b.patched_words += masks.size();
@@ -907,10 +912,26 @@ u64 ClutHash(const Bridge& b, u32 psm, u32 csa) {
     return hash;
 }
 
-/* A CLUT load (on_clut_load): from the GPU's copy of local memory when the
-   GPU holds its blocks newer - the race's crash and glow scenes load CLUTs
-   from images just drawn, and bringing those back waited ~8 ms each - else
-   left to the GS model. */
+/* Whether a CLUT load at CBP (CSM1) reads what the GPU drew, not what the game
+   has sent there since: PES 5 sends one of 16 entries, a quarter of a block,
+   for each colour of its text, and a block sent in part stays the GPU's. */
+bool GpuDrewClut(const Bridge& b, u32 cbp, u32 cpsm, u32 entries) {
+    const u32 end = cbp + gs::kClutBlocks, wide = entries == 16 ? 8 : 16;
+    if (!GpuHolds(b, cbp, end)) return false;
+    for (const auto& [key, o] : b.owned)
+        if (o.gpu_newer && o.dirty_begin < end && cbp < o.dirty_end) return true;
+    for (u32 i = 0; i < entries; ++i) {
+        u32 nibble = 0;
+        const u32 word = gs::Memory::Address(cbp, 1, i % wide, i / wide, cpsm, &nibble) / 4;
+        if (b.blocks[word / 64] == Bridge::kGpuNewer && !(b.sent[word / 64] >> word % 64 & 1)) return true;
+    }
+    return false;
+}
+
+/* A CLUT load (on_clut_load): from the GPU's copy of local memory when the GPU
+   drew what it reads - the race's crash and glow scenes load CLUTs from images
+   just drawn, and bringing those back waited ~8 ms each - else left to the GS
+   model. */
 bool LoadClut(Bridge& b, u64 tex0, u64 texa) {
     ++g_mutations;
     const u32 psm = Bits(tex0, 20, 6), cbp = Bits(tex0, 37, 14), cpsm = Bits(tex0, 51, 4);
@@ -922,7 +943,11 @@ bool LoadClut(Bridge& b, u64 tex0, u64 texa) {
     // Its own blocks and no more: one beside blocks the GPU drew (PES 5's lie one
     // after the other), loaded there, leaves its texture no name for a pack's file.
     const u32 end = cbp + gs::kClutBlocks;
-    if (csm2 || !GpuHolds(b, cbp, end)) {
+    if (csm2) {
+        b.cause = 1;
+        Sync(b, cbp, cbp + 8, false);
+    }
+    if (csm2 || !GpuDrewClut(b, cbp, cpsm, rows == 0xFFFFu ? 256 : 16)) {
         b.clut_cpu |= rows;
         b.clut_gpu &= ~rows;
         return false;

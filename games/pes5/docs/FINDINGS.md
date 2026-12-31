@@ -1074,6 +1074,11 @@ same byte for byte as before, and so are they at the PS2's own resolution with `
 a second on the same card and screen, the letters take it from 13-27% busy to 14-42%, and no picture comes late for
 them.
 
+At first the notices before the opening film turned from the old letters to the new ones while they were on the screen
+(2026-12-31). The game sends a small colour table for each colour of its text, and there it goes where the graphics card
+had drawn. The engine took the whole of such a block for the card's and did not know the font by it. It now keeps what
+the game has sent there (engine/docs/GPU.md, step 7), and the letters are sharp from the first picture of a fade.
+
 ## 30, 60 or 120 pictures a second
 
 At 60 Hz the game steps and draws at every blank, so it has 60 pictures a second of its own. "Frame rate" in the

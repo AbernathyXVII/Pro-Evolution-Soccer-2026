@@ -251,6 +251,12 @@ proved itself in PCSX2's hardware renderers, made smaller:
    "GPU and memory in step" from 29% of the run to 5%; every picture as
    recorded. `GpuDecodesTexturesAsTheGs` checks each palettized format
    through a CLUT loaded on the GPU over a garbage one.
+   Only what the GPU drew is loaded there. A block the game sends in part
+   stays the GPU's, so the bridge keeps which of its words were sent since
+   the drawing (`Bridge::sent`): a CLUT whose words all were is the GS
+   model's to load. PES 5 sends 16 entries, a quarter of a block, for each
+   colour of its text, and a texture whose CLUT the CPU does not have is
+   known neither by its letters nor by a pack's name.
 
 ## Pipelines
 

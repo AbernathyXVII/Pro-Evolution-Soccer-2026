@@ -234,8 +234,9 @@ public:
     std::function<void(u32 begin, u32 end, const u8* cover)> on_write;
     /* --gpu: a CLUT load (TEX0 with its CLD, and TEXA) about to happen; true
        if the second renderer made it from its own copy of local memory - the
-       model's CLUT then keeps its old entries for those (on_memory is not
-       called, and nothing reads them but that renderer). */
+       model's CLUT then keeps its old entries for those (nothing reads them
+       but that renderer). Else the model loads it from its own, which has
+       what it reads: on_memory is not called for either. */
     std::function<bool(u64 tex0, u64 texa)> on_clut_load;
     /* A transfer into local memory that Touch announced is done: its last
        pixel written (the GPU bridge patches what it holds newer then). */
