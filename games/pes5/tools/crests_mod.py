@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""The mod "Official crests and logos": the clubs' and the competitions' own, where the disc has made-up ones.
+"""The mod "Official crests and logos": the clubs' and the competitions' own, where the disc has made-up ones, and all of
+them, with the flags, as fine as the screen.
 
     python games/pes5/tools/crests_mod.py "<disc image>" <game's folder>
 
 They belong to the clubs and to the competitions, so the repository has only the list of where each one is. The
-player's PC takes the pictures from Wikipedia, one every three seconds: six minutes, once, at the end of build.py.
-Three leagues' are on the disc itself. redrawn.py and relief.py put them, and the names, in what the disc has drawn with
-made-up ones. emblems.py and logos.py then make the mod, large.py adds each as large as its picture is, and a mod that
-has them already is left alone. A club or a competition whose picture can't be had keeps the disc's.
+player's PC takes the pictures from Wikipedia, one every three seconds: thirteen minutes, once, at the end of build.py.
+redrawn.py and relief.py put them, and the names, in what the disc has drawn with made-up ones. emblems.py and logos.py
+then make the mod, and large.py adds each as large as its picture is: also those that the disc has, in its own colours.
+A mod that has them already is left alone. A club or a competition whose picture can't be had keeps the disc's.
 """
 
 import contextlib
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -120,12 +122,144 @@ Ligue 1|fr|LFP ancien logo.png
 Ligue 2|fr|Logo Ligue 2 2002.png
 Coupe de France|fr|Logo Coupe de France Football 1998.png
 Bundesliga|fr|Logo Bundesliga.png
-2. Bundesliga|fr|Logo Bundesliga.png
 DFB-Pokal|lv|DFB-Pokal-Bildmarke 2010.svg
 Coppa Italia|it|TIM Cup Logo.png
 Eerste Divisie|el|Jupiler League (logo).png
 KNVB Beker|el|KNVB beker (logo).png
 Copa del Rey|he|CopaDelRey.png
+Serie A|en|Logo of Lega Nazionale Professionisti (1996-2010).svg
+Eredivisie|de|Eredivisie-Logo.svg
+LaLiga|it|LFP La Liga.png
+"""
+SAME = {"Serie B": "Serie A", "2. Bundesliga": "Bundesliga", "LaLiga 2": "LaLiga"}
+
+# The crests that are on the disc and the national teams' flags, by "F" and the team's number: the mod leaves the disc's
+# small ones, and large.py puts these in their place, in their colours.
+SHARPER = """
+F00|en|Flag of Austria.svg
+F01|en|Flag of Belgium.svg
+F02|en|Flag of Bulgaria.svg
+F03|en|Flag of Croatia.svg
+F04|en|Flag of the Czech Republic.svg
+F05|en|Flag of Denmark.svg
+F06|en|Flag of England.svg
+F07|en|Flag of Finland.svg
+F08|en|Flag of France (1974–2020).svg
+F09|en|Flag of Germany.svg
+F0A|en|Flag of Greece.svg
+F0B|en|Flag of Hungary.svg
+F0C|en|Flag of Ireland.svg
+F0D|en|Flag of Italy.svg
+F0E|en|Flag of Latvia.svg
+F0F|en|Flag of the Netherlands.svg
+F10|en|Ulster Banner.svg
+F11|en|Flag of Norway.svg
+F12|en|Flag of Poland.svg
+F13|en|Flag of Portugal.svg
+F14|en|Flag of Romania.svg
+F15|en|Flag of Russia.svg
+F16|en|Flag of Scotland.svg
+F17|en|Flag of Serbia and Montenegro (1992–2006).svg
+F18|en|Flag of Slovakia.svg
+F19|en|Flag of Slovenia.svg
+F1A|en|Flag of Spain.svg
+F1B|en|Flag of Sweden.svg
+F1C|en|Flag of Switzerland.svg
+F1D|en|Flag of Turkey.svg
+F1E|en|Flag of Ukraine.svg
+F1F|en|Flag of Wales.svg
+F20|en|Flag of Cameroon.svg
+F21|en|Flag of Côte d'Ivoire.svg
+F22|en|Flag of Morocco.svg
+F23|en|Flag of Nigeria.svg
+F24|en|Flag of Senegal.svg
+F25|en|Flag of South Africa.svg
+F26|en|Flag of Tunisia.svg
+F27|en|Flag of Costa Rica (state).svg
+F28|en|Flag of Mexico.svg
+F29|en|Flag of the United States.svg
+F2A|en|Flag of Argentina.svg
+F2B|en|Flag of Brazil.svg
+F2C|en|Flag of Chile.svg
+F2D|en|Flag of Colombia.svg
+F2E|en|Flag of Ecuador.svg
+F2F|en|Flag of Paraguay (1990–2013).svg
+F30|en|War flag of Peru.svg
+F31|en|Flag of Uruguay.svg
+F32|en|State flag of Venezuela (1954–2006).svg
+F33|en|Flag of the People's Republic of China.svg
+F34|en|Flag of Iran.svg
+F35|en|Flag of Japan.svg
+F36|en|Flag of Saudi Arabia.svg
+F37|en|Flag of South Korea.svg
+F38|en|Flag of Australia.svg
+40|fr|Logo Arsenal FC 2002.svg
+46|en|Chelsea FC.svg
+7A|de|AC Milan Logo.svg
+7B|fr|Logo Rome.svg
+7C|de|Ascoli.svg
+7E|fr|Logo Chievo Vérone 1998.svg
+7F|fr|Empoli FC (ancien logo).svg
+80|de|ACF Fiorentina.svg
+81|en|Inter old logo (1999-2007).png
+82|de|Juventus Turin.svg
+83|de|Lazio Rom.svg
+84|it|US Lecce Stemma.svg
+85|it|AC Livorno-Logo.svg
+86|de|FC Messina.svg
+87|it|US Città di Palermo Stemma (2000-2019).svg
+88|en|FC Parma.svg
+89|it|Regginastemma2.png
+8A|it|Sampdoriastemma.svg
+8B|fr|Logo Sienne.svg
+8C|it|Trevisostemma.png
+8D|fr|Logo Udinese.svg
+8E|en|ADO Den Haag logo.svg
+8F|en|Ajax Amsterdam.svg
+90|fr|Logo AZ Alkmaar.svg
+91|fr|FC Groningen (logo).svg
+92|de|FC Twente.svg
+93|en|Logo FC Utrecht.svg
+94|it|Feyenoord Rotterdam (1997-2008).svg
+95|de|Heracles Almelo.svg
+96|en|NAC Breda Crest Logo.png
+97|it|NEC-Nijmegen logo 2001.svg
+98|en|PSV Eindhoven.svg
+99|fr|RBC Roosendaal (logo).svg
+9A|fr|RKC Waalwijk (ancien logo).svg
+9B|it|Roda JC Kerkrade.svg
+9C|de|SC Heerenveen.svg
+9D|en|Sparta Rotterdam logo.svg
+9E|de|Vitesse Arnheim.svg
+9F|de|Willem II Tilburg.svg
+A0|fr|Deportivo Alaves logo.svg
+A1|de|Atletico Osasuna.svg
+A2|it|Athletic Club Bilbao logo.svg
+A3|de|Atletico Madrid logo.svg
+A4|en|Cádiz CF logo.svg
+A5|en|RC Celta de Vigo logo.svg
+A6|fr|Logo FC Barcelone.svg
+A7|de|Getafe CF.svg
+A8|en|Málaga CF.svg
+A9|fr|Real betis logo.svg
+AA|fr|Logo Real Madrid.svg
+AB|de|Racing Santander.svg
+AC|de|Real Sociedad San Sebastián.svg
+AD|de|Real zaragoza.svg
+AE|de|Deportivo La Coruna.svg
+AF|en|RCD Espanyol crest.svg
+B0|en|Rcd mallorca.svg
+B1|it|Logo Sevilla FC 1995.svg
+B2|de|FC Valencia.svg
+B3|en|Villarreal CF logo-en.svg
+B6|en|Celtic FC crest.svg
+B7|fr|Logo Djurgårdens IF.svg
+B8|it|Dinamo Kiev.png
+BA|fr|Logo FC Copenhagen (1992-2024).svg
+BB|de|FC Porto 1922-2005.svg
+BD|de|Galatasaray Logo (2002-2007).png
+C1|fr|Logo Rangers FC - 1991.svg
+C2|en|Rosenborg logo RGB.svg
 """
 WIDE = {"UEFA Champions League.svg": 1280}                  # the others are taken 500 wide: this one fills a screen
 
@@ -134,7 +268,33 @@ WIDE = {"UEFA Champions League.svg": 1280}                  # the others are tak
 LOOSE = {
     "B5": (7000, 0, 0, 500, 900), "B9": (1000, 0, 0, 500, 900), "BF": (3000, 0, 0, 500, 900),
     "World Cup": (300, 420, 230, 499, 400), "UEFA EURO": (200, 0, 30, 120, 145),
-    "Europa League": (150, 325, 230, 425, 330),
+    "Europa League": (150, 325, 230, 425, 330), "98": (3000, 0, 0, 500, 60),
+}
+# The flags whose arms would be flattened if it were the whole that became 3:2: the first of the columns that make it so.
+CUT = {"F03": 62, "F06": 25, "F10": 62, "F19": 35, "F1C": -125, "F27": 50, "F2F": 47, "F34": 35}
+CLEAR = {"95": 0, "LaLiga": 400}                            # whose white is seen through on the disc, from that row on
+RING = {"7C": (170.5, 236)}                                 # so far from its middle, white with gold letters: grey and white
+# Set out as on the disc: the side, and from what box of the file each part is, where it goes and how large.
+PARTS = {
+    "7A": (1107, [((0, 0, 500, 821), 0, 286, 500, 821)]), "92": (528, [((0, 0, 500, 501), 14, 14, 500, 501)]),
+    "Eredivisie": (587, [((0, 0, 500, 266), 41, 42, 500, 266)]),
+    "LaLiga": (750, [((0, 1, 369, 371), 0, 0, 369, 370), ((71, 400, 291, 521), 429, 103, 321, 175)]),
+}
+
+
+def star(x: int, y: int) -> float:
+    x, y = x - 250, 144 - y
+    angle = abs((math.atan2(x, y) * 5 / math.pi + 1) % 2 - 1) * math.pi / 5             # from the nearest point's
+    return 140 * math.cos(math.radians(72)) - math.hypot(x, y) * math.cos(math.radians(72) - angle)
+
+
+# What the disc's has there and the file has not: the colour, and how far inside its edge a pixel is.
+UNDER = {
+    "7A": ((255, 222, 0), star),
+    "89": ((255, 255, 255), lambda x, y: max(117 - math.hypot(x - 251, y - 118),
+                                             min(y - 180, x - 326 + .953 * y, 486 - 1.045 * y - x))),
+    "92": ((255, 255, 255), lambda x, y: (293 if x < 305 and y < 307 else 234) - math.hypot(x - 293, y - 293)),
+    "Eredivisie": ((255, 255, 255), lambda x, y: 347 - y),
 }
 SHORT = "54"                                                # whose white ground ends before its outline does
 # Where the name under the symbol could not be read, or the game writes it: the size and the rows to keep.
@@ -143,12 +303,8 @@ SYMBOL = {
     "Champions League": {64: 876}, "Europa League": {64: 330, 128: 482},
     "Africa Cup of Nations": {64: 520}, "Asian Cup": {64: 285},
 }
-# The disc's own: the entries of E_TEXT.AFS and the pictures' numbers, by their side.
-ON_DISC = {
-    ("Serie A", "Serie B"): {128: (224, 0x4ED5), 64: (258, 0x4E4C)},
-    ("Eredivisie",): {128: (233, 0x4EE1), 64: (258, 0x4E4D)},
-    ("LaLiga", "LaLiga 2"): {128: (235, 0x4EE3), 64: (258, 0x4E4E)},
-}
+# Those of the leagues that are on the disc: the entry of E_TEXT.AFS and the picture's number.
+ON_DISC = {"Serie A": (224, 0x4ED5), "Eredivisie": (233, 0x4EE1), "LaLiga": (235, 0x4EE3)}
 
 
 def fetch(url: str) -> bytes:
@@ -176,8 +332,9 @@ def take(pictures: list) -> list:
     os.makedirs(TAKEN, exist_ok=True)
     left = [picture for picture in dict.fromkeys(pictures) if not os.path.exists(taken(*picture))]
     missing, done = [], len(set(pictures)) - len(left)
-    for language, wide in dict.fromkeys((language, WIDE.get(name, 500)) for language, name in left):
-        names = [name for other, name in left if (other, WIDE.get(name, 500)) == (language, wide)]
+    kinds = [(language, WIDE.get(name, 500)) for language, name in left]
+    for language, wide, at in [(*kind, at) for kind in dict.fromkeys(kinds) for at in range(0, kinds.count(kind), 50)]:
+        names = [name for kind, (_, name) in zip(kinds, left) if kind == (language, wide)][at:at + 50]  # it takes no more
         found = json.loads(fetch("https://%s.wikipedia.org/w/api.php?%s" % (language, urllib.parse.urlencode({
             "action": "query", "format": "json", "formatversion": 2, "titles": "|".join("File:" + name for name in names),
             "prop": "imageinfo", "iiprop": "url", "iiurlwidth": wide, "iistart": AS_OF}))))["query"]
@@ -208,9 +365,10 @@ def take(pictures: list) -> list:
     return missing
 
 
-def without_loose(picture: tuple, fewer: int, left: int, top: int, right: int, bottom: int) -> tuple:
+def pieces(picture: tuple):
+    """The pixels of each loose piece of it."""
     width, height, rgba = picture
-    rgba, seen = bytearray(rgba), bytearray(width * height)
+    seen = bytearray(width * height)
     for start in range(width * height):
         if seen[start] or rgba[4 * start + 3] <= 24:
             continue
@@ -220,16 +378,52 @@ def without_loose(picture: tuple, fewer: int, left: int, top: int, right: int, b
                 if 0 <= j < width * height and not seen[j] and rgba[4 * j + 3] > 24:
                     seen[j] = 1
                     piece.append(j)
+        yield piece
+
+
+def without_loose(picture: tuple, fewer: int, left: int, top: int, right: int, bottom: int) -> tuple:
+    width, height, out = *picture[:2], bytearray(picture[2])
+    for piece in pieces(picture):
         if len(piece) < fewer and all(left <= i % width <= right and top <= i // width <= bottom for i in piece):
             for i in piece:
-                rgba[4 * i + 3] = 0
-    return width, height, bytes(rgba)
+                out[4 * i + 3] = 0
+    return width, height, bytes(out)
+
+
+def without_white(picture: tuple, first: int) -> tuple:
+    """What it would be on white is all there is of it, from that row on."""
+    width, height, out = *picture[:2], bytearray(picture[2])
+    for at in range(4 * width * first, len(out), 4):
+        *colour, alpha = out[at:at + 4]
+        dark = 255 - min(colour)
+        out[at:at + 4] = bytes((*(255 - (255 - c) * 255 // (dark or 255) for c in colour), alpha * dark // 255))
+    return width, height, bytes(out)
+
+
+def with_ring(picture: tuple, first: float, last: float) -> tuple:
+    width, height, out = *picture[:2], bytearray(picture[2])
+    for i in range(width * height):
+        if first < math.hypot(i % width - width / 2, i // width - height / 2) < last:
+            gold = 255 - out[4 * i + 2]
+            out[4 * i:4 * i + 3] = bytes(grey + (255 - grey) * gold // 255 for grey in (139, 133, 135))
+    return width, height, bytes(out)
+
+
+def under(picture: tuple, colour: tuple, inside) -> tuple:
+    """That colour under it, where inside(x, y) is not below 0."""
+    width, height, out = *picture[:2], bytearray(picture[2])
+    for i in range(width * height):
+        alpha = out[4 * i + 3] / 255
+        if alpha < 1 and (part := min(1, max(0, inside(i % width, i // width) + .5)) * (1 - alpha)):
+            out[4 * i:4 * i + 4] = bytes(round((c * alpha + k * part) / (alpha + part)) for c, k in
+                                         zip(out[4 * i:4 * i + 3], colour)) + bytes([round(255 * (alpha + part))])
+    return width, height, bytes(out)
 
 
 def grounded(picture: tuple) -> tuple:
     """White under whatever its outline encloses."""
     width, height, rgba = picture
-    rgba, around = bytearray(rgba), bytearray(width * height)
+    around = bytearray(width * height)
     outside = [i for i in range(width * height) if (i % width in (0, width - 1) or i // width in (0, height - 1))
                and rgba[4 * i + 3] < 200]
     for i in outside:
@@ -239,52 +433,91 @@ def grounded(picture: tuple) -> tuple:
             if 0 <= j < width * height and not around[j] and rgba[4 * j + 3] < 200:
                 around[j] = 1
                 outside.append(j)
-    for i in range(width * height):
-        alpha = rgba[4 * i + 3]
-        if alpha < 255 and not around[i]:
-            rgba[4 * i:4 * i + 4] = bytes(255 - (255 - c) * alpha // 255 for c in rgba[4 * i:4 * i + 3]) + b"\xFF"
-    return width, height, bytes(rgba)
+    return under(picture, (255, 255, 255), lambda x, y: 1 - 2 * around[y * width + x])
+
+
+def three_by_two(picture: tuple, first: int) -> tuple:
+    """It from that column on, as wide as a flag of the disc's; what it has not is as its edge is."""
+    width, height, rgba = picture
+    columns = [min(max(first + x, 0), width - 1) for x in range(height * 3 // 2)]
+    return len(columns), height, b"".join(rgba[4 * (y * width + x):4 * (y * width + x) + 4]
+                                          for y in range(height) for x in columns)
+
+
+def ball(picture: tuple, small: tuple) -> tuple:
+    """The Eredivisie's, grey in the file: each of its pieces has a colour of its own on the disc."""
+    width, height, out = *picture[:2], bytearray(picture[2])
+    for piece in pieces(picture):
+        if max(out[4 * piece[0]:][:3]) - min(out[4 * piece[0]:][:3]) < 16:
+            x, y = (sum(part) / len(piece) for part in zip(*((i % width, i // width) for i in piece)))
+            at = 4 * (128 * int(19 + y * 90 / 347) + int(x * 128 / 587))
+            for i in piece:
+                out[4 * i:4 * i + 3] = small[2][at:at + 3]
+    return width, height, bytes(out)
+
+
+def as_on_disc(key: str, picture: tuple, small: tuple = ()) -> tuple:
+    """The file's picture, set right; `small` is the league's that the disc has."""
+    if key in LOOSE:
+        picture = without_loose(picture, *LOOSE[key])
+    if key == SHORT:
+        picture = grounded(picture)
+    if key in CUT:
+        picture = three_by_two(picture, CUT[key])
+    if key in CLEAR:
+        picture = without_white(picture, CLEAR[key])
+    if key in RING:
+        picture = with_ring(picture, *RING[key])
+    if key in PARTS:
+        side, parts = PARTS[key]
+        picture = redrawn.together(side, [(redrawn.cut(picture, *box), *where) for box, *where in parts])
+    if key == "Eredivisie":
+        picture = ball(picture, small)
+    if key in UNDER:
+        picture = under(picture, *UNDER[key])
+    return large.toned(picture, small) if small else picture
 
 
 def main(image: str, game: str) -> int:
     mod = os.path.join(game, "mods", NAME)
     if os.path.isdir(os.path.join(mod, "textures")):
         return 0
-    pictures = {key: (language, name) for key, language, name in (line.split("|") for line in PICTURES.split("\n") if line)}
-    print("\nThe mod '%s': taking its pictures from Wikipedia (six minutes, the first time)..." % NAME, flush=True)
+    official, sharper = ({line.split("|")[0]: tuple(line.split("|")[1:]) for line in lines.split("\n") if line}
+                         for lines in (PICTURES, SHARPER))
+    pictures = {**official, **sharper}
+    print("\nThe mod '%s': taking its pictures from Wikipedia (13 minutes, the first time)..." % NAME, flush=True)
     try:
         missing = take(list(pictures.values()))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print("It stopped (%s). The next build goes on from there." % error)
         return 1
     with tempfile.TemporaryDirectory() as folder, iso9660.Iso9660.open(image) as disc:
-        crests, logo, ready = (os.path.join(folder, name) for name in ("crests", "logos", "mod"))
-        for part in (crests, logo, ready):
+        crests, logo, own, ready = (os.path.join(folder, name) for name in ("crests", "logos", "own", "mod"))
+        for part in (crests, logo, own, ready):
             os.mkdir(part)
         drawn = {}                                          # the competitions', by the names logos.py knows them by
         for key, picture in pictures.items():
             if picture in missing:
                 print("  Wikipedia no longer has that of %s: the disc's stays." % key)
                 continue
-            if len(key) == 2 and key not in LOOSE and key != SHORT:
-                shutil.copyfile(taken(*picture), os.path.join(crests, key + ".png"))
+            path = os.path.join(own if key in sharper else crests, key + ".png")
+            if len(key) < 4 and key not in {SHORT, *LOOSE, *CUT, *CLEAR, *RING, *PARTS, *UNDER}:
+                shutil.copyfile(taken(*picture), path)
                 continue
             with open(taken(*picture), "rb") as source:
                 one = emblems.read_png(source.read())
-            if key in LOOSE:
-                one = without_loose(one, *LOOSE[key])
-            if key == SHORT:
-                one = grounded(one)
-            if len(key) == 2:
-                emblems.write_png(os.path.join(crests, key + ".png"), one)
+            small = ()
+            if key in ON_DISC:
+                entry, number = ON_DISC[key]
+                small, _ = redrawn.picture(redrawn.entry(disc, "E_TEXT.AFS", entry), number)
+            one = as_on_disc(key, one, small)
+            if len(key) < 4:
+                emblems.write_png(path, one)
                 continue
             drawn[key] = one
             for side, rows in SYMBOL.get(key, {}).items():
                 drawn["%s %d" % (key, side)] = redrawn.cut(one, 0, 0, one[0], rows)
-        for names, sides in ON_DISC.items():
-            for side, (entry, number) in sides.items():
-                one, _ = redrawn.picture(redrawn.entry(disc, "E_TEXT.AFS", entry), number)
-                drawn.update(("%s %d" % (name, side), one) for name in names)
+        drawn.update((name, drawn[like]) for name, like in SAME.items() if like in drawn)
         composed, larger = redrawn.pictures(disc, drawn)
         os.mkdir(os.path.join(logo, "large"))
         for name, one in [*drawn.items(), *composed.items(), *((os.path.join("large", k), v) for k, v in larger.items())]:
@@ -292,10 +525,17 @@ def main(image: str, game: str) -> int:
         name, model = relief.cup(redrawn.entry(disc, "0_TEXT.AFS", 724))
         with open(os.path.join(logo, name + ".model"), "wb") as file:
             file.write(model)
+        disc64, disc32 = (redrawn.emblems(redrawn.entry(disc, "0_TEXT.AFS", n), side) for n, side in ((466, 64), (464, 32)))
+        finer = {}
+        for key in sharper:
+            path = os.path.join(own, key + ".png")
+            if os.path.exists(path):
+                finer[tuple(large.texture(logos.woven(pixels, side, side), palette, side)
+                            for (pixels, palette, _), side in ((disc64[key], 64), (disc32[key], 32)))] = path, disc64[key][2]
         with contextlib.redirect_stdout(None):              # they would say where: a folder about to go
             emblems.main(crests, os.path.join(ready, "emblems.bin"))
             logos.main(logo, os.path.join(ready, "logos.bin"))
-            large.main(crests, logo, ready)
+            large.main(crests, logo, ready, finer)
         shutil.copytree(ready, mod, dirs_exist_ok=True)     # over one from before large.py
     print("It is off: turn it on in the game, ESC, Mods.")
     return 0

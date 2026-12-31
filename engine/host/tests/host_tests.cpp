@@ -801,6 +801,15 @@ void GsKeepsAFlatDepthExact() {
 // to the transfer together) stores what it stores a word at a time, for
 // every format, 24-bit pixels across quadwords and a transfer that ends
 // inside the packet included.
+
+// A picture of 2 x 1, (1, 2, 3, 80h) and (9, 8, 7, 40h).
+constexpr unsigned char kPng[] = {
+    0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 0, 2, 0, 0, 0, 1, 8, 6, 0, 0, 0,
+    0xF4, 0x22, 0x7F, 0x8A, 0x00, 0x00, 0x00, 0x14, 0x49, 0x44, 0x41, 0x54, 0x78, 0x01, 0x01, 0x09, 0x00, 0xF6,
+    0xFF, 0x00, 0x01, 0x02, 0x03, 0x80, 0x09, 0x08, 0x07, 0x40, 0x03, 0x3B, 0x00, 0xDF, 0xF6, 0x95, 0xFD, 0xD1,
+    0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+};
+
 /* PCSX2's names for a texture pack: a 64x64 PSMT4 texture's blocks hashed as
    PCSX2 hashes them (the reference from xxhash's own XXH3 over the same
    blocks, in PCSX2's order), its CLUT's 16 entries from CSA's; and file
@@ -843,15 +852,9 @@ void TexturePackNamesAsPcsx2() {
         texture_pack::Find(name, &pending);
     }
     texture_pack::Open("");
-    // A game's own file, with no pack: 2 x 1, its alpha as the file has it.
-    const unsigned char png[] = {
-        0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 0, 2, 0, 0, 0, 1, 8, 6, 0, 0, 0,
-        0xF4, 0x22, 0x7F, 0x8A, 0x00, 0x00, 0x00, 0x14, 0x49, 0x44, 0x41, 0x54, 0x78, 0x01, 0x01, 0x09, 0x00, 0xF6,
-        0xFF, 0x00, 0x01, 0x02, 0x03, 0x80, 0x09, 0x08, 0x07, 0x40, 0x03, 0x3B, 0x00, 0xDF, 0xF6, 0x95, 0xFD, 0xD1,
-        0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
-    };
+    // A game's own file, with no pack.
     if (std::FILE* f = std::fopen((dir / "own.png").string().c_str(), "wb")) {
-        std::fwrite(png, 1, sizeof png, f);
+        std::fwrite(kPng, 1, sizeof kPng, f);
         std::fclose(f);
     }
     texture_pack::Name mine;
@@ -1215,6 +1218,68 @@ void GpuDecodesTexturesAsTheGs() {
         Check(again && back.size() == decoded.size() && wrong == 0, loaded.c_str());
         ++key;
     }
+}
+
+/* A texture a game sends again every frame, always the same, its palette beside
+   what the GPU draws (PES 5's lists of crests): its file, read meanwhile, is
+   drawn all the same. Through the one GS and its renderer, so after every
+   other test. */
+void TextureSentAgainGetsItsFile() {
+    using namespace ps2host::gs;
+    namespace fs = std::filesystem;
+    namespace texture_pack = ps2host::texture_pack;
+    std::string error;
+    if (!ps2host::StartGpuRenderer(&error, ps2host::GpuMode::Primary, false)) return;   // GpuMemorySwizzlesAsTheGs said so
+    Gs& gs = TheGs();
+    // 16 x 16 at 8 bits, its palette in the last four blocks before the frame's.
+    const u32 texture = 0x2000, page = 32, palette = page - 4;
+    const u64 tex0 = texture | u64(2) << 14 | u64(PSMT8) << 20 | u64(4) << 26 | u64(4) << 30 | u64(1) << 34 |
+                     u64(1) << 35 | u64(palette) << 37 | u64(1) << 61;
+    const auto send = [&](u32 block, u32 width, u32 psm, u64 pixels, int count) {       // 16 x 16 of them
+        gs.WriteRegister(0x50, u64(block) << 32 | u64(width) << 48 | u64(psm) << 56);   // BITBLTBUF
+        gs.WriteRegister(0x51, 0);                                                      // TRXPOS
+        gs.WriteRegister(0x52, 16 | u64(16) << 32);                                     // TRXREG
+        gs.WriteRegister(0x53, 0);                                                      // TRXDIR: host to local
+        for (int i = 0; i < count; ++i) gs.WriteRegister(0x54, pixels);                 // HWREG
+    };
+    // Two frames, the second's palette sent beside the first's drawing: blue
+    // pixels as a sprite, and the first one read back.
+    const auto frame = [&] {
+        for (int i = 0; i < 2; ++i) {
+            send(texture, 2, PSMT8, 0, 32);
+            send(palette, 1, PSMCT32, 0x80FF000080FF0000ull, 128);
+            gs.WriteRegister(0x4C, page / 32 | u64(1) << 16 | u64(PSMCT32) << 24);      // FRAME: 64 wide
+            gs.WriteRegister(0x40, u64(63) << 16 | u64(63) << 48);                      // SCISSOR
+            gs.WriteRegister(0x06, tex0);
+            gs.WriteRegister(0x00, 6 | 1 << 4 | 1 << 8);                                // PRIM: a sprite, TME, FST
+            gs.WriteRegister(0x03, 0);
+            gs.WriteRegister(0x05, 0);
+            gs.WriteRegister(0x03, 256 | 256 << 16);
+            gs.WriteRegister(0x05, 256 | 256 << 16);
+        }
+        gs.WriteRegister(0x50, page | u64(1) << 16 | u64(PSMCT32) << 24);
+        gs.WriteRegister(0x52, 4 | u64(1) << 32);
+        gs.WriteRegister(0x53, 1);                                                      // local to host
+        u32 out[4] = {};
+        gs.TakeDownload(reinterpret_cast<std::uint8_t*>(out), sizeof out);
+        return out[0] & 0xFFFFFF;
+    };
+    Check(frame() == 0xFF0000, "a texture is drawn as the game sent it");
+    const fs::path file = fs::temp_directory_path() / "ps2host_sent_again.png";
+    if (std::FILE* f = std::fopen(file.string().c_str(), "wb")) {
+        std::fwrite(kPng, 1, sizeof kPng, f);
+        std::fclose(f);
+    }
+    texture_pack::SetOverride(texture_pack::NameOf(gs.memory, tex0, 0, 0, gs.Clut().data()).Text(), file);
+    u32 got = 0xFF0000;
+    for (int i = 0; i < 200 && got == 0xFF0000; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        got = frame();
+    }
+    Check(got == 0x030201, "and as its file once that is read, though sent again every frame");
+    texture_pack::ClearOverrides();
+    std::error_code ignored;
+    fs::remove(file, ignored);
 }
 #endif
 
@@ -2985,6 +3050,9 @@ int main() {
     SpuInterpolatesAsTheHardware();
     SpuRoutesCore0ThroughCore1();
     ThePanelAsksBeforeItQuits();
+#if PS2HOST_VULKAN
+    TextureSentAgainGetsItsFile();
+#endif
     std::printf(g_failures ? "host tests: %d failed\n" : "host tests: all passed\n", g_failures);
     return g_failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

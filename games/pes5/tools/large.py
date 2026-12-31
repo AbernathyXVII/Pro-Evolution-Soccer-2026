@@ -6,12 +6,15 @@
 The first two are the folders that emblems.py and logos.py have made the mod from. This adds its "textures": each crest
 and each logo again, 512 x 512 (256 for the smallest), under the name that PCSX2 gives to the small one's texture
 (engine/host/include/ps2host/texture_pack.h). The game goes on loading the small one, and the graphics card draws the
-large one in its place. They belong to the clubs and to the competitions: never committed, as the others.
+large one in its place. crests_mod.py adds those of the crests and of the flags that the disc has. They belong to the
+clubs and to the competitions: never committed, as the others.
 """
 
+import collections
 import concurrent.futures
 import math
 import os
+import statistics
 import struct
 import sys
 
@@ -65,16 +68,60 @@ def texture(sent: bytes, palette: bytes, side: int) -> str:
     return "%x-%x-%08x" % (hashed(blocks), hashed(colours), 0x13 | log << 6 | log << 10)
 
 
-def enlarged(picture: tuple, side: int, free: int) -> tuple:
-    """What emblems.reduced() makes, `free` pixels short of the side, with the detail the picture has."""
-    box = left, top, right, bottom = bounds(picture)
-    scale = min((side - free) / (bottom - top), (side - free) / ((right - left) * 7 / 8))
-    width, height, out = round((right - left) * 7 / 8 * scale), round((bottom - top) * scale), bytearray(4 * side * side)
-    first = (side - height) // 2 * side + (side - width) // 2
-    for i, (r, g, b, a) in enumerate(resized(picture, width, height, box)):
-        at = 4 * (first + i // width * side + i % width)
+def placed(picture: tuple, side: int, left: int, top: int, right: int, bottom: int) -> tuple:
+    """What is drawn in it, in that box of a texture."""
+    width, out = right - left, bytearray(4 * side * side)
+    for i, (r, g, b, a) in enumerate(resized(picture, width, bottom - top)):
+        at = 4 * ((top + i // width) * side + left + i % width)
         out[at:at + 4] = bytes((round(r), round(g), round(b), round(a * 128 / 255)))
     return side, side, bytes(out)
+
+
+def enlarged(picture: tuple, side: int, free: int) -> tuple:
+    """What emblems.reduced() makes, `free` pixels short of the side, with the detail the picture has."""
+    left, top, right, bottom = bounds(picture)
+    scale = min((side - free) / (bottom - top), (side - free) / ((right - left) * 7 / 8))
+    width, height = round((right - left) * 7 / 8 * scale), round((bottom - top) * scale)
+    left, top = (side - width) // 2, (side - height) // 2
+    return placed(picture, side, left, top, left + width, top + height)
+
+
+def flat(pixels: list, width: int) -> set:
+    """Those with their own colour on all four sides, and nothing seen through."""
+    return {i for i in range(width + 1, len(pixels) - width - 1) if 0 < i % width < width - 1 and all(
+        pixels[j][3] > 250 and max(abs(a - b) for a, b in zip(pixels[i], pixels[j])) < 24
+        for j in (i, i - 1, i + 1, i - width, i + width))}
+
+
+def toned(picture: tuple, small: tuple) -> tuple:
+    """It in the colours of the disc's small one. Each that is flat becomes what the disc has in most of its places, unless
+    that is another drawing's, and the others move as those near them do."""
+    left, top, right, bottom = bounds(small)
+    width, found, tones = right - left, collections.defaultdict(list), []
+    ours, disc = resized(picture, width, bottom - top), resized(small, width, bottom - top)
+    both = flat(disc, width)
+    places = [(*ours[i][:3], *disc[i][:3], i in both) for i in flat(ours, width)]
+    for one in places:
+        found[tuple(round(c / 32) for c in one[:3])].append(one)
+    for same in found.values():
+        used = [one for one in same if one[6]]              # where the disc's is flat too
+        few = 8 * len(used) < len(same)                     # thin there: then all, if the disc's are of about one colour
+        used = same if few else used
+        middle = [statistics.median(c) for c in zip(*used)]
+        move = [b - a for a, b in zip(middle, middle[3:6])]
+        spread = max(statistics.median(abs(one[k] - middle[k]) for one in places if math.dist(one[:3], middle[:3]) < 48)
+                     for k in (3, 4, 5)) if few else 0
+        if len(used) > 3 and max(map(abs, move)) < 128 and spread < 40:
+            tones.append((len(used), middle[:3], move))
+    known, out = {}, bytearray(picture[2])
+    for i in range(0, len(out), 4):
+        colour = picture[2][i:i + 3]
+        if colour not in known:
+            near = [count / (math.dist(colour, middle) ** 2 + 64) ** 2 for count, middle, _ in tones]
+            known[colour] = bytes(min(255, max(0, round(c + sum(n * move[k] for n, (_, _, move) in zip(near, tones))
+                                                        / (sum(near) + 1e-6)))) for k, c in enumerate(colour))
+        out[i:i + 3] = known[colour]
+    return (*picture[:2], bytes(out))
 
 
 def edged(picture: tuple) -> tuple:
@@ -100,7 +147,16 @@ def draw(path: str, side: int, club: bool, result: str) -> None:
                   else enlarged(picture, 512, 1024 // side))
 
 
-def main(crests: str, logo: str, mod: str) -> None:
+def over(path: str, small: tuple, *results: str) -> None:
+    """In the place of the disc's 64 x 64 one and of its 32 x 32 one, in their colours."""
+    with open(path, "rb") as file:
+        picture = toned(read_png(file.read()), small)
+    for side, result in zip((512, 256), results):
+        write_png(result, placed(picture, side, *(edge * side // 64 for edge in bounds(small))))
+
+
+def main(crests: str, logo: str, mod: str, own: dict | None = None) -> None:
+    """`own`: for the names of the disc's own two textures, where its picture is and the disc's 64 x 64."""
     wanted, folder, ready = {}, os.path.join(mod, "textures"), os.path.join(logo, "large")
     with open(os.path.join(mod, "emblems.bin"), "rb") as file:
         paths = {int(name[:2], 16): os.path.join(crests, name) for name in os.listdir(crests)}
@@ -118,7 +174,9 @@ def main(crests: str, logo: str, mod: str) -> None:
                 wanted[texture(pixels, palette, side)] = os.path.join(logo, name + ".png"), side, False
     os.makedirs(folder, exist_ok=True)
     with concurrent.futures.ProcessPoolExecutor(4) as pool:
-        for made in [pool.submit(draw, *what, os.path.join(folder, name + ".png")) for name, what in wanted.items()]:
+        for made in [*(pool.submit(draw, *what, os.path.join(folder, name + ".png")) for name, what in wanted.items()),
+                     *(pool.submit(over, *what, *(os.path.join(folder, name + ".png") for name in names))
+                       for names, what in (own or {}).items())]:
             made.result()
     print(f"{len(os.listdir(folder))} textures in {folder}")
 

@@ -49,6 +49,29 @@ def places(width: int, height: int) -> list:
     return [low | middle << 8 | high << 16 for low, middle, high in zip(*parts)]
 
 
+def coloured(pixels: bytes, palette: bytes) -> list:
+    """The colour of each, a from 0 to 255."""
+    colours = []
+    for i in range(256):
+        r, g, b, a = palette[4 * ((i & ~0x18) | (i & 8) << 1 | (i & 16) >> 1):][:4]
+        colours.append(bytes((r, g, b, min(255, round(a * 255 / 128)))))
+    return [colours[i] for i in pixels]
+
+
+def emblems(data: bytes, side: int) -> dict:
+    """{name: (pixels, palette, picture)} of the flags, "F00" and on, and of the crests, "40" and on, by the club's number:
+    entry 466 of 0_TEXT.AFS has them 64 x 64, entry 464 32 x 32."""
+    out = {}
+    for group, name, first in (0, "F%02X", 0), (1, "%02X", 0x40):
+        count, palette, table = struct.unpack_from("<3I", data, 12 + 12 * group)
+        palette = data[palette:palette + 1024]
+        for i in range(count):
+            number, size, at = struct.unpack_from("<2HI", data, table + 8 * i)
+            pixels = zlib.decompress(data[at:at + size])
+            out[name % (first + number)] = pixels, palette, (side, side, b"".join(coloured(pixels, palette)))
+    return out
+
+
 def picture(data: bytes, number: int) -> tuple:
     """((width, height, RGBA), the checksum of its pixels) of the picture an entry has of that number."""
     if not logos.in_rows(number):                           # those of the menus are each packed once more
@@ -56,15 +79,11 @@ def picture(data: bytes, number: int) -> tuple:
         data = b"".join(unpacked(data, at) for at in struct.unpack_from("<%dI" % count, data, table))
     at = re.search(rb"\x94\x72\x85\x29.{8}" + re.escape(struct.pack("<I", number)), data, re.DOTALL).start()
     first, palette, width, height = struct.unpack_from("<4H", data, at + 16)
-    pixels, colours = data[at + first:at + first + width * height], []
-    for i in range(256):
-        r, g, b, a = struct.unpack_from("4B", data, at + palette + 4 * ((i & ~0x18) | (i & 8) << 1 | (i & 16) >> 1))
-        colours.append(bytes((r, g, b, min(255, round(a * 255 / 128)))))
-    out = [colours[i] for i in pixels]
+    pixels = data[at + first:at + first + width * height]
+    colours = coloured(pixels, data[at + palette:at + palette + 1024])
     if not logos.in_rows(number):
-        for place, i in zip(places(width, height), pixels):
-            out[place] = colours[i]
-    return (width, height, b"".join(out)), check(pixels)
+        colours = [colour for _, colour in sorted(zip(places(width, height), colours))]
+    return (width, height, b"".join(colours)), check(pixels)
 
 
 # Drawing

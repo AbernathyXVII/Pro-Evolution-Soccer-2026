@@ -44,6 +44,9 @@ LOGOS = {
     "Coppa Italia": {64: 0x4E59, 128: 0x4ED6},
     "KNVB Beker": {64: 0x4E5A, 128: 0x4EE2},
     "Copa del Rey": {64: 0x4E5B, 128: 0x4EE4},
+    "Serie A": {32: 0x4E7B, 64: 0x4E4C, 128: 0x4ED5},
+    "Eredivisie": {32: 0x4E7C, 64: 0x4E4D, 128: 0x4EE1},
+    "LaLiga": {32: 0x4E7D, 64: 0x4E4E, 128: 0x4EE3},
 }
 
 # In the order of port/competitions.h: the first division, the second and the cup.

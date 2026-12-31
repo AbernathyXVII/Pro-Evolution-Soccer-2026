@@ -42,6 +42,9 @@ enum Psm : u32 {
     PSMZ32 = 0x30, PSMZ24 = 0x31, PSMZ16 = 0x32, PSMZ16S = 0x3A,
 };
 
+/* The blocks a CSM1 CLUT takes at the most: 256 entries of 32 bits. */
+constexpr u32 kClutBlocks = 4;
+
 /* Local memory: 4 MB, addressed by (base pointer in 256-byte blocks, buffer
    width in 64-pixel units, x, y, format). */
 class Memory {

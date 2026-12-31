@@ -47,6 +47,21 @@ class TestLarge(unittest.TestCase):
                     self.assertEqual((width, height, rgba[4 * (wide * wide // 2 + wide // 2):][:4]), (wide, wide, b"\xFF\0\0\x80"))
                     self.assertEqual(rgba[4 * (wide * wide // 2 + 1) + 3], 0)
 
+    def test_the_disc_s_colours(self):
+        """Each becomes the disc's: where that is flat, and where it is thin; not where it is another drawing's."""
+        def file(x, y):
+            return (200, 20, 20, 255) if y < 80 else (20, 200, 20, 255) if y < 160 else (20, 20, 200, 255)
+
+        def disc(x, y):
+            odd = (x + y) % 2
+            return ((180, 60, 40, 255) if y < 20 else (40 + 30 * odd, 150 + 30 * odd, 40, 255) if y < 40 else
+                    (120 * odd, 120 * odd, 60 + 120 * odd, 255))
+        picture, small = emblems.read_png(png(256, 240, file)), emblems.read_png(png(64, 60, disc))
+        made = large.toned(picture, small)
+        flat, thin, other = (made[2][4 * (256 * y + 128):][:4] for y in (40, 120, 200))
+        self.assertEqual((flat, thin), (bytes((180, 60, 40, 255)), bytes((55, 165, 40, 255))))
+        self.assertLess(max(abs(a - b) for a, b in zip(other, file(0, 200))), 20)
+
 
 if __name__ == "__main__":
     unittest.main()

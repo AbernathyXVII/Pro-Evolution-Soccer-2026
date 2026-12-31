@@ -907,7 +907,10 @@ bool LoadClut(Bridge& b, u64 tex0, u64 texa) {
     const bool csm2 = Bits(tex0, 55, 1);
     const u32 csa = csm2 ? 0 : Bits(tex0, 56, 5);
     const u32 rows = ClutRowsOf(psm, csa);
-    if (csm2 || !GpuHolds(b, cbp, cbp + 8)) {
+    // Its own blocks and no more: one beside blocks the GPU drew (PES 5's lie one
+    // after the other), loaded there, leaves its texture no name for a pack's file.
+    const u32 end = cbp + gs::kClutBlocks;
+    if (csm2 || !GpuHolds(b, cbp, end)) {
         b.clut_cpu |= rows;
         b.clut_gpu &= ~rows;
         return false;
@@ -915,8 +918,8 @@ bool LoadClut(Bridge& b, u64 tex0, u64 texa) {
     Timed timed(Section::GpuSync);
     const TimelineStep step("sync: a CLUT load");
     for (auto& [key, o] : b.owned)
-        if (o.gpu_newer && o.dirty_begin < cbp + 8 && cbp < o.dirty_end) WriteBack(b, o);
-    Coherent(b, cbp, cbp + 8, true);
+        if (o.gpu_newer && o.dirty_begin < end && cbp < o.dirty_end) WriteBack(b, o);
+    Coherent(b, cbp, end, true);
     ps2gpu::GsClutLoad load;
     load.cbp = cbp;
     load.cpsm = cpsm;
@@ -1026,7 +1029,6 @@ u64 CachedTexture(Bridge& b, const gs::Context& c, u64 texa, u32 tw, u32 th) {
         t.pack_generation = texture_pack::Generation();
         if (pack || t.replaced) t.valid = t.decoded = false;
     }
-    if (t.valid && t.pack_pending && pack) Replace(b, t);       // its file read since
     // Its replacement gone from the GPU (not drawn for a while): again.
     if (t.replaced && !b.renderer->HasReplacement(t.replacement)) t.valid = t.decoded = false;
     // Decoded on the GPU, from its copy of local memory and its CLUT, the
@@ -1145,6 +1147,9 @@ u64 CachedTexture(Bridge& b, const gs::Context& c, u64 texa, u32 tw, u32 th) {
         b.Validated(&t);
         t.decoded = true;
     }
+    // Its file read since. Last: a texture sent again every frame, always the
+    // same (PES 5's lists of crests), is never found valid above.
+    if (t.pack_pending && pack) Replace(b, t);
     const u64 renderer_key = t.renderer_key;
     // Keep the cache bounded: the least recently used go (4,096: a race keeps
     // over 2,048 about, and each one evicted came back decoded again).

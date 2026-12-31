@@ -22,8 +22,8 @@ Spanish (SLES-53544). What the tools take from it stays on your PC.
 - The real names of the competitions, clubs and stadiums.
 - Mods: folders in `mods`, beside the program. ESC in the game, then Mods, turns each on or off; the game asks first,
   because it starts again. One is there from the start, off until you turn it on: *Official crests and logos*, the clubs'
-  and the competitions' own, up to eight times finer than the disc's. Their pictures are not in this repository: the
-  build takes them from Wikipedia.
+  and the competitions' own. With it the clubs' crests, the logos and the national teams' flags are up to eight times
+  finer than the disc's. Their pictures are not in this repository: the build takes them from Wikipedia.
 - Every save, from Master League to replays and formations, goes in the folder `save` beside the program, as plain files.
 
 ## Build the game from your disc
@@ -52,7 +52,7 @@ Then:
 3. Wait. It took 25 minutes on the PC it was tried on, and a slower one can take over an hour. If it stops, start it
    again: it goes on from there.
 4. The game is in the new folder `PES5`. Run `pes5.exe`; the `README.txt` beside it has the controls. You can play while
-   the build goes on for six minutes more, the first time, with the pictures of the mod.
+   the build goes on for fourteen minutes more, the first time, with the pictures of the mod.
 
 **Don't share `pes5.exe`: it holds the game's program, translated.**
 

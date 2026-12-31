@@ -1189,6 +1189,10 @@ made in Edit stays, and nothing of a save changes.
   scratchpad and gives its picture the pixels (0x00150900) and the palette (0x001507F0). The disc's share one palette,
   but every picture gets a copy, so each crest has its own. Whatever shows an emblem starts from there: the menus, the
   flags, the pitch, the score.
+- From +0x0C those entries have a head of 12 bytes for each group: how many pictures, where their palette is and where
+  their table is. The table has 8 bytes for each: its number, u16, its packed size, u16, and where it is. The first
+  group is the flags, by the national team's number (0x00 to 0x38), then by the other nationalities of the players; the
+  second the crests, by the team's number less 0x40. The pixels are packed with zlib, in rows.
 
 The crests belong to the clubs, so they are not in the repository. The game reads them from a mod's emblems.bin (see
 "Mods"), and a club that is not in it keeps the disc's emblem. tools/emblems.py makes the file from a folder of PNGs, with
@@ -1255,8 +1259,8 @@ are on have the same crest, logo or texture, the one of the first, by name, is t
 "Official crests and logos" is the one mod the repository has, and it has its list, not its pictures
 (tools/crests_mod.py): where each crest and logo of 2005 is on Wikipedia. build.py runs it last. It takes the files as
 they were on 2026-12-28, whatever has replaced them since, one every three seconds. Stars for titles won later go, and
-so do the marks (c) and TM, and a name too small to be read. Three leagues' logos come from the disc itself. A mod's
-folder that has its `textures` already is left alone: without them the next build makes it again.
+so do the marks (c) and TM, and a name too small to be read. A mod's folder that has its `textures` already is left
+alone: without them the next build makes it again.
 
 ### Finer than the disc's
 
@@ -1267,14 +1271,29 @@ about 250 rows, so it was four times too coarse. Since 2026-12-30 the mod has ea
 - The game goes on loading the small one. When the graphics card is about to draw it, the bridge finds the large one by
   the small one's name: the hashes of its blocks in the GS's memory and of its palette, as PCSX2 makes them. large.py
   computes that name from the mod's own emblems.bin and logos.bin, so a crest made again in another way has its own.
-- A file is read the first time its texture is drawn, by a thread beside the game's: the small one is seen until then.
+- A file is read the first time its texture is drawn, by a thread beside the game's: the small one is seen until then,
+  for less than 50 ms on the PC it was tried on. The game sends the pictures of a list again at every frame, always the
+  same, and their palettes lie one after the other. Until 2026-12-31 a file that came after its picture had been drawn
+  was not taken, and nor was one whose palette lay beside blocks the card had drawn: in the lists of teams only the
+  chosen crest was fine (gpu_bridge.cpp, `CachedTexture` and `LoadClut`).
 - The card draws from the level nearest to the size on the screen, half a level finer (gs.frag, `ReplacedSample`).
   Without that half, at the PS2's own resolution the large ones were softer than the small.
 - The Champions League's opening is drawn again too, at four times its size (redrawn.py). The Master League's walls, the
-  award banners, the trophies and the national teams' flags are as they were.
+  award banners and the trophies are as they were.
 - A crest is as fine as its picture on Wikipedia. Five are small there: Hannover 96's (150 pixels), the FA Cup's, the Copa
   del Rey's, the KNVB Beker's and the Eerste Divisie's.
-- The clubs that the disc has a licence for have its own crests, 64 x 64, and so do Serie A, the Eredivisie and LaLiga.
+- Since 2026-12-31 also what the disc has right is finer: the crests of its 67 licensed clubs, the flags of the 57
+  national teams, and the logos of Serie A, the Eredivisie and LaLiga. The flags of the other nationalities of the
+  players are as they were.
+- For those the small one stays the disc's: emblems.bin has only the clubs of clubs.h. The large one goes in the same box
+  of the texture, in the disc's colours (large.py, `toned`), which are duller than the files': Germany's red is (185, 33,
+  32) there. Each flat colour of the file takes the median of what the disc has in its places. If the places where the
+  disc's is flat too are fewer than one in eight, it takes all of them, unless the disc's there are of many colours,
+  because then the drawing is another.
+- The files are the ones most like the disc's among those of Wikipedia. A few differ in what can hardly be read at 64 x
+  64: Empoli's has 1920 for 1921, Parma's F.C. for A.C., Valencia's C.F. for C. de F., PSV's EST 1913, and Sparta's has a
+  white ground. What was simple to set right is in the recipe: Milan's star, Reggina's ball, Ascoli's ring, and eight
+  flags are cut to 3:2, not squeezed, so that their arms keep their shape.
 
 What the disc draws with a made-up logo or name inside is drawn again on the player's own disc's:
 
