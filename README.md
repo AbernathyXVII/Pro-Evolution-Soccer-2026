@@ -22,8 +22,8 @@ Spanish (SLES-53544). What the tools take from it stays on your PC.
 - The real names of the competitions, clubs and stadiums.
 - Mods: folders in `mods`, beside the program. ESC in the game, then Mods, turns each on or off; the game asks first,
   because it starts again. One is there from the start, off until you turn it on: *Official crests and logos*, the clubs'
-  and the competitions' own. With it the clubs' crests, the logos and the flags are up to eight times finer than the
-  disc's. Their pictures are not in this repository: the build takes them from Wikipedia.
+  and the competitions' own. With it the clubs' crests, the logos, the flags, the trophies and the award banners are up
+  to eight times finer than the disc's. Their pictures are not in this repository: the build takes them from Wikipedia.
 - Every save, from Master League to replays and formations, goes in the folder `save` beside the program, as plain files.
 
 ## Build the game from your disc

@@ -577,10 +577,10 @@ def main(image: str, game: str) -> int:
             for side, rows in SYMBOL.get(key, {}).items():
                 drawn["%s %d" % (key, side)] = redrawn.cut(one, 0, 0, one[0], rows)
         drawn.update((name, drawn[like]) for name, like in SAME.items() if like in drawn)
-        composed, larger = redrawn.pictures(disc, drawn)
-        os.mkdir(os.path.join(logo, "large"))
-        for name, one in [*drawn.items(), *composed.items(), *((os.path.join("large", k), v) for k, v in larger.items())]:
+        composed, whole = redrawn.pictures(disc, drawn)
+        for name, one in [*drawn.items(), *composed.items()]:
             emblems.write_png(os.path.join(logo, name + ".png"), one)
+        whole.update((large.texture(*which, True), how) for which, how in redrawn.others(disc).items())
         name, model = relief.cup(redrawn.entry(disc, "0_TEXT.AFS", 724))
         with open(os.path.join(logo, name + ".model"), "wb") as file:
             file.write(model)
@@ -594,7 +594,7 @@ def main(image: str, game: str) -> int:
         with contextlib.redirect_stdout(None):              # they would say where: a folder about to go
             emblems.main(crests, os.path.join(ready, "emblems.bin"))
             logos.main(logo, os.path.join(ready, "logos.bin"))
-            large.main(crests, logo, ready, finer)
+            large.main(crests, logo, ready, finer, whole)
         shutil.copytree(ready, mod, dirs_exist_ok=True)     # over one from before large.py
     print("It is off: turn it on in the game, ESC, Mods.")
     return 0

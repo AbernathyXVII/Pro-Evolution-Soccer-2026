@@ -27,6 +27,7 @@ LIST, FINER = ([line.split("|") for line in lines.split("\n") if line]
 FEW = [one for one in FINER if one[0] in ("F00", "F05", "7B")]
 RED, GREEN = (png(20, 20, lambda x, y: colour) for colour in ((255, 0, 0, 255), (0, 255, 0, 255)))
 PALETTE = bytes(4) + bytes((200, 40, 40, 128)) + bytes(1016)
+RED_AGAIN = tuple, (8, 8, bytes((255, 0, 0, 255)) * 64)         # what makes one of redrawn.py's, larger
 
 
 def emblem(key: str, side: int) -> bytes:
@@ -156,7 +157,7 @@ class TestCrestsMod(unittest.TestCase):
         def drawn(disc, logo):
             self.assertEqual(sorted(name for name in logo if "Champions " in name),
                              ["Champions League", "Champions League 64"])
-            return {"4F01": (64, 64, bytes((0, 255, 0, 255)) * 64 * 64)}, {"Champions League 128": (8, 8, bytes(256))}
+            return {"4F01": (64, 64, bytes((0, 255, 0, 255)) * 64 * 64)}, {"Champions League 128": RED_AGAIN}
 
         def cup(models):
             self.assertEqual(models, struct.pack("<3I", 0, 0, 12))
@@ -166,7 +167,8 @@ class TestCrestsMod(unittest.TestCase):
                                     fetch=lambda url: b'{"query": {"pages": []}}', SHARPER="\n".join(map("|".join, FEW)),
                                     LOOSE={"B5": (50, 0, 0, 20, 20)}, CLEAR={}, PARTS={}, UNDER={},
                                     SYMBOL={"Champions League": {64: 10}}), \
-                mock.patch.object(crests_mod.redrawn, "pictures", drawn), \
+                mock.patch.multiple(crests_mod.redrawn, pictures=drawn,
+                                    others=lambda disc: {(bytes(4096), PALETTE, 128): RED_AGAIN}), \
                 mock.patch.object(crests_mod.relief, "cup", cup), \
                 mock.patch.object(crests_mod.iso9660.Iso9660, "open") as image:
             disc, data = image.return_value.__enter__.return_value, on_disc()
@@ -193,13 +195,17 @@ class TestCrestsMod(unittest.TestCase):
                                      (8 * side, 8 * side, bytes((200, 40, 40, 128))))
                     self.assertEqual([rgba[4 * width * y + 3] for y in (side - 1, side, 7 * side - 1, 7 * side)],
                                      [0, 128, 128, 0])
+            textures = {name[:-4] for name in os.listdir(os.path.join(mod, "textures"))}
             with open(os.path.join(mod, "logos.bin"), "rb") as file:
                 data = file.read()
+        self.assertIn(large.texture(bytes(4096), PALETTE, 128, True), textures)
         at, found = 0, {}
         while at < len(data):
             number, check, league, country, _, _, pixels, palette = struct.unpack_from("<II4BII", data, at)
             at += 20 + pixels + palette
             found[number, league, country] = data[at - pixels - palette:at - palette], data[at - palette:at], check
+            if pixels == 128 * 128:
+                self.assertIn(large.texture(*found[number, league, country][:2], 128), textures)
         self.assertEqual(found[0xFFFF0003, 5, 0], (struct.pack("<2I", 0xFFFF0003, 7), b"", 0x0C1D2E3F))
         self.assertIn(bytes((0, 255, 0, 128)), found[0x4F01, 5, 0][1])
         for league in 4, 5:                                         # Division 1 has LaLiga's where the player's is Spain's

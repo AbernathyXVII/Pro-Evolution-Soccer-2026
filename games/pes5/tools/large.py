@@ -6,8 +6,9 @@
 The first two are the folders that emblems.py and logos.py have made the mod from. This adds its "textures": each crest
 and each logo again, 512 x 512 (256 for the smallest), under the name that PCSX2 gives to the small one's texture
 (engine/host/include/ps2host/texture_pack.h). The game goes on loading the small one, and the graphics card draws the
-large one in its place. crests_mod.py adds those of the crests and of the flags that the disc has. They belong to the
-clubs and to the competitions: never committed, as the others.
+large one in its place. crests_mod.py adds those of the crests and of the flags that the disc has, and what redrawn.py
+makes: the walls, the banners and the trophies. They belong to the clubs and to the competitions: never committed, as the
+others.
 """
 
 import collections
@@ -32,7 +33,18 @@ SECRET = bytes.fromhex(                                     # XXH3's own
 
 
 def hashed(data: bytes) -> int:
-    """XXH3, 64 bits, of more than 240 bytes."""
+    """XXH3, 64 bits, of more than 240 bytes or of 17 to 128."""
+    def mixed(at: int, secret: int) -> int:
+        (a, b), (c, d) = struct.unpack_from("<2Q", data, at), struct.unpack_from("<2Q", SECRET, secret)
+        return (a ^ c) * (b ^ d) & LOW ^ (a ^ c) * (b ^ d) >> 64
+
+    def ended(out: int) -> int:
+        out = (out & LOW ^ (out & LOW) >> 37) * 0x165667919E3779F9 & LOW
+        return out ^ out >> 32
+    if len(data) <= 128:
+        return ended(len(data) * 0x9E3779B185EBCA87 + sum(
+            mixed(i, 2 * i) + mixed(len(data) - 16 - i, 2 * i + 16) for i in range(0, (len(data) + 1) // 2, 16)))
+
     def words(where: bytes, at: int) -> tuple:
         return struct.unpack_from("<8Q", where, at)
 
@@ -52,20 +64,29 @@ def hashed(data: bytes) -> int:
     for i in range(0, 8, 2):
         both = ((sums[i] & LOW) ^ keys[i]) * ((sums[i + 1] & LOW) ^ keys[i + 1])
         out += both ^ both >> 64
-    out &= LOW
-    out = (out ^ out >> 37) * 0x165667919E3779F9 & LOW
-    return out ^ out >> 32
+    return ended(out)
 
 
-def texture(sent: bytes, palette: bytes, side: int) -> str:
-    """PCSX2's name for the texture of these pixels, in the order the menus' go to the GS in, and of this palette."""
-    line = 2 * side                                         # 32-bit pixels, 8 x 8 a block, in twos from two rows by turns
-    blocks = b"".join(sent[(y + row) * line + x + pair:(y + row) * line + x + pair + 8]
-                      for y in range(0, side // 2, 8) for x in range(0, line, 32)
-                      for rows in (0, 2, 4, 6) for pair in (0, 8, 16, 24) for row in (rows, rows + 1))
-    colours = b"".join(palette[4 * j:4 * j + 4] for j in ((i & ~0x18) | (i & 8) << 1 | (i & 16) >> 1 for i in range(256)))
-    log = side.bit_length() - 1
-    return "%x-%x-%08x" % (hashed(blocks), hashed(colours), 0x13 | log << 6 | log << 10)
+def texture(pixels: bytes, palette: bytes, width: int, rows: bool = False) -> str:
+    """PCSX2's name for the texture of these pixels and of this palette. The pixels are in the order the menus' go to the GS
+    in, or in rows; with 16 colours there are two in each byte."""
+    few = len(palette) == 64
+    height = len(pixels) * (2 if few else 1) // width
+    if few:                                                 # 32 x 16 a block
+        each, blocks = [one for both in pixels for one in (both & 15, both >> 4)], bytearray(len(pixels))
+        for i, one in enumerate(each):
+            y, x = divmod(i, width)
+            at = ((x & 1) << 3 | (x & 2) << 4 | ((x ^ y + 2) & 4) << 4 | (x & 24) >> 2
+                  | (y & 1) << 4 | (y & 2) >> 1 | (y & 4) << 5 | (y & 8) << 5)
+            blocks[((y // 16) * (width // 32) + x // 32) * 256 + at // 2] |= one << 4 * (at & 1)
+    else:                                                   # 32-bit pixels, 8 x 8 a block, in twos from two rows by turns
+        sent, line = logos.woven(pixels, width, height) if rows else pixels, 2 * width
+        blocks = b"".join(sent[(y + row) * line + x + pair:(y + row) * line + x + pair + 8]
+                          for y in range(0, height // 2, 8) for x in range(0, line, 32)
+                          for first in (0, 2, 4, 6) for pair in (0, 8, 16, 24) for row in (first, first + 1))
+        palette = b"".join(palette[4 * j:4 * j + 4] for j in ((i & ~0x18) | (i & 8) << 1 | (i & 16) >> 1 for i in range(256)))
+    return "%x-%x-%08x" % (hashed(bytes(blocks)), hashed(palette), (0x14 if few else 0x13)
+                           | (width.bit_length() - 1) << 6 | (height.bit_length() - 1) << 10)
 
 
 def placed(picture: tuple, side: int, left: int, top: int, right: int, bottom: int) -> tuple:
@@ -139,12 +160,18 @@ def edged(picture: tuple) -> tuple:
 
 def draw(path: str, side: int, club: bool, result: str) -> None:
     with open(path, "rb") as file:
-        picture = width, _, rgba = read_png(file.read())
-    if not side:                                            # redrawn.py's, as it is
-        write_png(result, (width, width, bytes(round(c * 128 / 255) if i & 3 == 3 else c for i, c in enumerate(rgba))))
-    elif width != side:                                     # or it is the disc's own: there is no larger one
+        picture = read_png(file.read())
+    if picture[0] != side:                                  # or it is the disc's own: there is no larger one
         write_png(result, enlarged(picture, 256, 16) if side == 32 and club else edged(picture) if side == 32
                   else enlarged(picture, 512, 1024 // side))
+
+
+def make(result: str, how, *what) -> None:
+    """One of redrawn.py's."""
+    *pixels, colours = how(*what)
+    colours = bytearray(colours)
+    colours[3::4] = colours[3::4].translate(bytes(round(alpha * 128 / 255) for alpha in range(256)))
+    write_png(result, (*pixels, bytes(colours)))
 
 
 def over(path: str, small: tuple, *results: str) -> None:
@@ -155,9 +182,10 @@ def over(path: str, small: tuple, *results: str) -> None:
         write_png(result, placed(picture, side, *(edge * side // 64 for edge in bounds(small))))
 
 
-def main(crests: str, logo: str, mod: str, own: dict | None = None) -> None:
-    """`own`: for the names of the disc's own two textures, where its picture is and the disc's 64 x 64."""
-    wanted, folder, ready = {}, os.path.join(mod, "textures"), os.path.join(logo, "large")
+def main(crests: str, logo: str, mod: str, own: dict | None = None, redrawn: dict | None = None) -> None:
+    """`own`: for the names of the disc's own two textures, where its picture is and the disc's 64 x 64. `redrawn`: what makes
+    each of redrawn.py's, for the name that logos.py knows it by or for its texture's."""
+    wanted, whole, folder = {}, dict(redrawn or {}), os.path.join(mod, "textures")
     with open(os.path.join(mod, "emblems.bin"), "rb") as file:
         paths = {int(name[:2], 16): os.path.join(crests, name) for name in os.listdir(crests)}
         while team := file.read(4):
@@ -165,18 +193,20 @@ def main(crests: str, logo: str, mod: str, own: dict | None = None) -> None:
                 name = texture(logos.woven(file.read(side * side), side, side), file.read(1024), side)
                 wanted[name] = paths[int.from_bytes(team, "little")], side, True
     with open(os.path.join(mod, "logos.bin"), "rb") as file:
-        for name, side, *_ in logos.wanted(logo):
+        for name, side, number, *_ in logos.wanted(logo):
             pixels, palette = struct.unpack_from("<2I", file.read(20), 12)
-            pixels, palette, path = file.read(pixels), file.read(palette), os.path.join(ready, name + ".png")
-            if os.path.exists(path):
-                wanted[texture(pixels, palette, math.isqrt(len(pixels)))] = path, 0, False
+            pixels, palette = file.read(pixels), file.read(palette)
+            if name in whole:
+                width = 256 if len(palette) == 64 else math.isqrt(len(pixels))
+                whole[texture(pixels, palette, width, logos.in_rows(number))] = whole.pop(name)
             elif side:
                 wanted[texture(pixels, palette, side)] = os.path.join(logo, name + ".png"), side, False
     os.makedirs(folder, exist_ok=True)
     with concurrent.futures.ProcessPoolExecutor(4) as pool:
         for made in [*(pool.submit(draw, *what, os.path.join(folder, name + ".png")) for name, what in wanted.items()),
                      *(pool.submit(over, *what, *(os.path.join(folder, name + ".png") for name in names))
-                       for names, what in (own or {}).items())]:
+                       for names, what in (own or {}).items()),
+                     *(pool.submit(make, os.path.join(folder, name + ".png"), *what) for name, what in whole.items())]:
             made.result()
     print(f"{len(os.listdir(folder))} textures in {folder}")
 

@@ -62,12 +62,16 @@ def read_png(data: bytes) -> tuple:
 
 
 def write_png(path: str, picture: tuple) -> None:
+    """(width, height, RGBA), or (width, height, a byte for each pixel, the RGBA of the 256 colours)."""
     def chunk(kind: bytes, data: bytes) -> bytes:
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    width, height, rgba = picture
-    rows = b"".join(b"\0" + rgba[4 * width * y:4 * width * (y + 1)] for y in range(height))
+    width, height, pixels, *palette = picture
+    line = width if palette else 4 * width
+    rows = b"".join(b"\0" + pixels[line * y:line * (y + 1)] for y in range(height))
+    colours = b"".join(chunk(b"PLTE", b"".join(c[i:i + 3] for i in range(0, 1024, 4))) + chunk(b"tRNS", c[3::4]) for c in palette)
     with open(path, "wb") as file:
-        file.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+        file.write(b"\x89PNG\r\n\x1a\n"
+                   + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 3 if palette else 6, 0, 0, 0)) + colours
                    + chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b""))
 
 

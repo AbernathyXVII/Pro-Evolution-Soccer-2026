@@ -1278,8 +1278,13 @@ about 250 rows, so it was four times too coarse. Since 2026-12-30 the mod has ea
   chosen crest was fine (gpu_bridge.cpp, `CachedTexture` and `LoadClut`).
 - The card draws from the level nearest to the size on the screen, half a level finer (gs.frag, `ReplacedSample`).
   Without that half, at the PS2's own resolution the large ones were softer than the small.
-- The Champions League's opening is drawn again too, at four times its size (redrawn.py). The Master League's walls, the
-  award banners and the trophies are as they were.
+- What redrawn.py makes (below) is made again larger too: the Champions League's opening, the four walls, the Champions
+  League's trophy and the Europa League's at four times the disc's size, the names on the award banners at eight. The
+  logos come from their pictures again and the letters from their outlines.
+- The walls' grain and the trophies' metal have no larger original. The grain is enlarged as it is. In the metal each
+  colour is moved towards the darkest or the lightest of those around it, but only where these are far apart (`finer`): an
+  edge stays sharp, a reflection stays soft. The grounds of the banners, with WINNERS and CHAMPIONS, the other sixteen
+  trophies and four of the museum's pictures are the disc's, enlarged in this way alone (`others`).
 - A crest is as fine as its picture on Wikipedia. Five are small there: Hannover 96's (150 pixels), the FA Cup's, the Copa
   del Rey's, the KNVB Beker's and the Eerste Divisie's.
 - Since 2026-12-31 also what the disc has right is finer: the crests of its 67 licensed clubs, the logos of Serie A, the
@@ -1304,9 +1309,10 @@ What the disc draws with a made-up logo or name inside is drawn again on the pla
   that the disc's has and lit as it is, and the plate under it, 0x4EDB.
 - Four walls, two of them once for each country (redrawn.py). Under the made-up logo the wall's light goes on from around
   it and its grain is taken from beside it, then the real logo is cut in.
-- The award banners, the Champions League's trophy and the plate on the Europa League's cup (redrawn.py), with the
-  outlines of Windows's letters (lettering.py). The fonts most like the disc's come with Office. Without them it is Times
-  New Roman, Georgia or Palatino Linotype, which every Windows has.
+- The award banners, the Champions League's trophy and the Europa League's, which has another picture in the museum
+  (redrawn.py), with the outlines of Windows's letters (lettering.py). In the award ceremony the name on the Europa
+  League's goes round above its ball. Until 2026-12-31 it was still MASTER SHIELD there. The fonts most like the disc's
+  come with Office. Without them it is Times New Roman, Georgia or Palatino Linotype, which every Windows has.
 - The relief on the Champions League's cup (relief.py): Times New Roman again, as triangle strips on a face as round as
   the cup.
 

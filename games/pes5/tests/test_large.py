@@ -10,17 +10,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "tools")]
 import emblems  # noqa: E402
 import large  # noqa: E402
+import logos  # noqa: E402
 from test_emblems import png  # noqa: E402
 
 
 class TestLarge(unittest.TestCase):
     def test_the_hash(self):
-        """XXH3's own values for its own bytes: with one block of 1024 and with more, whole and not."""
+        """XXH3's own values for its own bytes: with few, with one block of 1024 and with more, whole and not."""
         value, data = 2654435761, bytearray()
         for _ in range(2367):
             data.append(value >> 56)
             value = value * 11400714785074694797 & large.LOW
-        for size, wanted in ((403, 0xCDEB804D65C6DEA4), (512, 0x617E49599013CB6B), (2048, 0xDD59E2C3A5F038E0),
+        for size, wanted in ((24, 0xA3FE70BF9D3510EB), (48, 0x397DA259ECBA1F11), (80, 0xBCDEFBBB2C47C90A), (403, 0xCDEB804D65C6DEA4), (512, 0x617E49599013CB6B), (2048, 0xDD59E2C3A5F038E0),
                              (2240, 0x6E73A90539CF2948), (2367, 0xCB37AEB9E5D361ED)):
             self.assertEqual(large.hashed(bytes(data[:size])), wanted, size)
 
@@ -30,6 +31,18 @@ class TestLarge(unittest.TestCase):
         colours = [struct.pack("<I", i * 0x01020304 + 5 & 0xFFFFFFFF) for i in range(256)]
         palette = b"".join(colours[(i & ~0x18) | (i & 8) << 1 | (i & 16) >> 1] for i in range(256))
         self.assertEqual(large.texture(sent, palette, 64), "766aa2c60ed376cf-62f45f03aa54a692-00001993")
+        rows = bytes(i % 251 for i in range(256 * 128))
+        self.assertEqual(large.texture(rows, palette, 256, True), large.texture(logos.woven(rows, 256, 128), palette, 256))
+        self.assertRegex(large.texture(rows, palette, 256, True), "-00001e13$")
+        self.assertEqual(large.texture(rows[:2048], palette[:64], 256), "8e8952f86d1f64c-5aec4b2d3834cc7-00001214")
+
+    def test_with_a_palette(self):
+        """One of redrawn.py's, a byte for each pixel: what is solid is so for the GS."""
+        with tempfile.TemporaryDirectory() as folder:
+            made = os.path.join(folder, "made.png")
+            large.make(made, lambda *what: what, 2, 1, b"\1\0", bytes((1, 2, 3, 255, 4, 5, 6, 0)).ljust(1024, b"\0"))
+            with open(made, "rb") as file:
+                self.assertEqual(emblems.read_png(file.read()), (2, 1, bytes((4, 5, 6, 0, 1, 2, 3, 128))))
 
     def test_the_pictures(self):
         """A crest fills its texture as the small one does, and one with no more detail than the disc's has none."""

@@ -1,13 +1,14 @@
 """The disc's pictures that have a made-up logo or name inside, with the real one instead: a part of crests_mod.py.
 
-They are the Champions League's opening, four walls of the Master League, the banners of the award ceremonies, a trophy
-and the plate of a cup in the museum. Each is drawn on the player's own disc's, with the logos that crests_mod.py has
-taken, and has the name that logos.py knows it by.
+They are the Champions League's opening, four walls of the Master League, the banners of the award ceremonies, two
+trophies and the plate of a cup in the museum. Each is drawn on the player's own disc's, with the logos that crests_mod.py
+has taken, and has the name that logos.py knows it by. large.py makes each again, as fine as those are.
 """
 
 import functools
 import itertools
 import math
+import operator
 import os
 import re
 import struct
@@ -51,10 +52,11 @@ def places(width: int, height: int) -> list:
 
 def coloured(pixels: bytes, palette: bytes) -> list:
     """The colour of each, a from 0 to 255."""
-    colours = []
-    for i in range(256):
-        r, g, b, a = palette[4 * ((i & ~0x18) | (i & 8) << 1 | (i & 16) >> 1):][:4]
-        colours.append(bytes((r, g, b, min(255, round(a * 255 / 128)))))
+    if len(palette) == 64:                                  # 16 colours, and two pixels in each byte
+        order, pixels = range(16), [one for both in pixels for one in (both & 15, both >> 4)]
+    else:
+        order = ((i & ~0x18) | (i & 8) << 1 | (i & 16) >> 1 for i in range(256))
+    colours = [palette[4 * i:4 * i + 3] + bytes((min(255, round(palette[4 * i + 3] * 255 / 128)),)) for i in order]
     return [colours[i] for i in pixels]
 
 
@@ -72,15 +74,21 @@ def emblems(data: bytes, side: int) -> dict:
     return out
 
 
-def picture(data: bytes, number: int) -> tuple:
-    """((width, height, RGBA), the checksum of its pixels) of the picture an entry has of that number."""
+def stored(data: bytes, number: int) -> tuple:
+    """(pixels, palette, width, height) of the picture an entry has of that number, as they are there."""
     if not logos.in_rows(number):                           # those of the menus are each packed once more
         count, _, table = struct.unpack_from("<3I", data)
         data = b"".join(unpacked(data, at) for at in struct.unpack_from("<%dI" % count, data, table))
     at = re.search(rb"\x94\x72\x85\x29.{8}" + re.escape(struct.pack("<I", number)), data, re.DOTALL).start()
     first, palette, width, height = struct.unpack_from("<4H", data, at + 16)
-    pixels = data[at + first:at + first + width * height]
-    colours = coloured(pixels, data[at + palette:at + palette + 1024])
+    bits = 4 if data[at + 25] == 0x14 else 8
+    return data[at + first:][:width * height * bits // 8], data[at + palette:][:4 << bits], width, height
+
+
+def picture(data: bytes, number: int) -> tuple:
+    """((width, height, RGBA), the checksum of its pixels)"""
+    pixels, palette, width, height = stored(data, number)
+    colours = coloured(pixels, palette)
     if not logos.in_rows(number):
         colours = [colour for _, colour in sorted(zip(places(width, height), colours))]
     return (width, height, b"".join(colours)), check(pixels)
@@ -112,6 +120,65 @@ def resized(whole: tuple, width: int, height: int, box: tuple = ()) -> list:
     """What is drawn in it, or what is in the box, at that size: [(r, g, b, a)], a from 0 to 255."""
     left, top, right, bottom = box or bounds(whole)
     return mixed(whole, spans(left, right, width), spans(top, bottom, height))
+
+
+def averaged(rows: list, count: int) -> list:
+    """That many rows of numbers, each the mean of those it covers."""
+    out = []
+    for near in spans(0, len(rows), count):
+        lines, weights = [rows[p] for p, _ in near], [much for _, much in near]
+        out.append([sum(map(operator.mul, column, weights)) for column in zip(*lines)])
+    return out
+
+
+def straight(t: float) -> tuple:
+    return 0, 1 - t, t, 0
+
+
+def bent(t: float) -> tuple:
+    return t * (t * (2 - t) - 1) / 2, t * t * (3 * t - 5) / 2 + 1, t * (t * (4 - 3 * t) + 1) / 2, t * t * (t - 1) / 2
+
+
+def larger(rows: list, times: int, curve) -> list:
+    """`times` as many rows and columns of numbers. The curve says how much each has of the four nearest, by how far it is
+    from the second to the third."""
+    for _ in range(2):
+        out, last = [], len(rows) - 1
+        for i in range(len(rows) * times):
+            second, t = divmod((i + 0.5) / times - 0.5, 1)
+            a, b, c, d = curve(t)
+            near = (rows[min(max(int(second) + k, 0), last)] for k in (-1, 0, 1, 2))
+            out.append([a * p + b * q + c * r + d * s for p, q, r, s in zip(*near)])
+        rows = list(zip(*out))
+    return rows
+
+
+def around(rows: list, end) -> list:
+    """The least or the most, as `end` is, of each number and the eight around it."""
+    wide = [[end(row[max(x - 1, 0):x + 2]) for x in range(len(row))] for row in rows]
+    return [[end(near) for near in zip(*wide[max(y - 1, 0):y + 2])] for y in range(len(rows))]
+
+
+def finer(whole: tuple, times: int) -> tuple:
+    """One that there is no larger one of, `times` larger and with edges as sharp: there each is near the darkest or the
+    lightest of those around it, not between. An edge is where these are apart, and no more so a pixel further: metal that
+    goes from dark to light has none."""
+    width, height, rgba = whole
+    if times == 1:
+        return whole
+    out = bytearray(b"\xFF" * (len(rgba) * times * times))
+    for k in range(3):
+        rows, made = [rgba[i:i + 4 * width:4] for i in range(k, len(rgba), 4 * width)], bytearray()
+        low, high = around(rows, min), around(rows, max)
+        steep = [[1 + 2 * min(1, max(0, (b - a) / 28 - 1)) * min(1, max(0, 3 - 2 * (d - c) / max(1, b - a)))
+                  for a, b, c, d in zip(*lines)] for lines in zip(low, high, around(low, min), around(high, max))]
+        for lines in zip(larger(rows, times, bent), *(larger(part, times, straight) for part in (low, high, steep))):
+            for value, a, b, much in zip(*lines):
+                if much > 1:
+                    value = a + (b - a) * min(1, max(0, ((value - a) / (b - a) - 0.5) * much + 0.5))
+                made.append(min(255, max(0, int(value + 0.5))))
+        out[k::4] = made
+    return width * times, height * times, bytes(out)
 
 
 def together(side: int, parts: list, under: bytes = b"") -> tuple:
@@ -254,7 +321,7 @@ def curve(lights: list, values: list) -> list:
 
 
 def bare_walls(walls: dict) -> dict:
-    """{wall: (its light without the logo, its colour at every light)} from the disc's four, {wall: RGBA}."""
+    """{wall: (the rows of its light without the logo, its colour at every light)} from the disc's four, {wall: RGBA}."""
     every, bare = range(512 * TOP, 512 * BOTTOM), {}
     colours = {wall: list(struct.iter_unpack("3Bx", rgba)) for wall, rgba in walls.items()}
     lights = {wall: [light(*colour) for colour in colours[wall]] for wall in walls}
@@ -278,27 +345,31 @@ def bare_walls(walls: dict) -> dict:
     for wall in walls:
         clear = [i for i in every if not hidden[wall][i]]
         shades = curve([lights[wall][i] for i in clear], [colours[wall][i] for i in clear])
-        out[wall] = bare[wall], [bytes(min(255, max(0, round(c * q / (light(*shade) or 1)))) for c in shade)
-                                 for q, shade in enumerate(shades)]
+        out[wall] = ([bare[wall][i:i + 512] for i in range(0, 512 * 512, 512)],
+                     [bytes(min(255, max(0, round(c * q / (light(*shade) or 1)))) for c in shade)
+                      for q, shade in enumerate(shades)])
     return out
 
 
-def engraved(wall: list, logo: tuple, middle: int, row: int, height: int) -> list:
-    """The logo in the wall, whose grain stays: its black takes light away, its white adds some."""
+def engraved(wall: list, logo: tuple, middle: int, row: int, height: int, times: int = 1) -> list:
+    """The logo in the wall, whose grain stays: its black takes light away, its white adds some. The wall is `times` as
+    large as the disc's."""
     left, top, right, bottom = bounds(logo)
     width = round(height * (right - left) / (bottom - top) * 6 / 7)
     if width > 400:
         width, height = 400, round(height * 400 / width)
-    drawn = [(light(r, g, b) / 255, a / 255) for r, g, b, a in resized(logo, width, height)]
-    tones = sorted(tone for tone, alpha in drawn if alpha > 0.9)
+    drawn = [[(light(*colour) / 255, alpha / 255) for *colour, alpha in struct.iter_unpack("4B", row)]
+             for row in (logo[2][4 * (y * logo[0] + left):4 * (y * logo[0] + right)] for y in range(top, bottom))]
+    tones = sorted(tone for line in drawn for tone, alpha in line if alpha > 0.9)
     low, high = tones[len(tones) // 50], tones[-len(tones) // 50 - 1]
     if high - low < 0.25:                                   # all of one colour
         low, high = 0, max(1, high)
-    out = wall[:]
-    for i, (tone, alpha) in enumerate(drawn):
-        x, y = round(middle - width / 2) + i % width, round(row - height / 2) + i // width
-        if 0 <= x < 512 and TOP <= y < BOTTOM:
-            out[y * 512 + x] *= 1 + alpha * (min(1, max(0, (tone - low) / (high - low))) * 0.8 - 0.46)
+    much = [[1 + alpha * (min(1, max(0, (tone - low) / (high - low))) * 0.8 - 0.46) for tone, alpha in line]
+            for line in drawn]
+    much = zip(*averaged(list(zip(*averaged(much, height * times))), width * times))
+    out, left = wall[:], round((middle - width / 2) * times)
+    for y, line in enumerate(much, round((row - height / 2) * times)):
+        out[y] = [*wall[y][:left], *map(operator.mul, wall[y][left:], line), *wall[y][left + width * times:]]
     return out
 
 
@@ -311,7 +382,7 @@ def painted(wall: list, shades: list) -> tuple:
             if not TOP <= y < BOTTOM:
                 out += b"\0\0\0\xFF"
                 continue
-            wanted = wall[y * 512 + x] + right + here[x + 1]
+            wanted = wall[y][x] + right + here[x + 1]
             level = min(255, max(0, int(wanted + 0.5)))
             off = max(-1.0, min(1.0, wanted - level)) / 16
             right = off * 7
@@ -322,13 +393,21 @@ def painted(wall: list, shades: list) -> tuple:
     return 512, 512, bytes(out)
 
 
+def large_wall(wall: list, shades: list, logo: tuple, *where) -> tuple:
+    """Four times as large as the disc's, and the logo as fine as it is: (width, height, each pixel's light, its colours)."""
+    black = [[0] * 2048] * 4 * TOP
+    rows = engraved([*black, *larger(wall[TOP:BOTTOM], 4, bent), *black], logo, *where, 4)
+    return (2048, 2048, bytes(min(255, max(0, int(level + 0.5))) for row in rows for level in row),
+            b"".join(shade + b"\xFF" for shade in shades))
+
+
 def walls(disc, logo: dict) -> dict:
+    """{name: (the wall without a logo, its colours, the logo, where it goes)}"""
     bare = bare_walls({wall: picture(entry(disc, "E_TEXT.AFS", at), wall)[0][2] for wall, at in WALLS.items()})
     out = {"4F01": (0x4F01, "Champions League 64", 256, 252, 280), "4F02": (0x4F02, "Europa League", 256, 254, 290)}
     for country, (_, _, cup) in logos.COUNTRIES.items():
         out.update({"%X %s" % (wall, country): (wall, cup, 372, 318, 296) for wall in (0x4EFB, 0x4EFD)})
-    return {name: painted(engraved(bare[wall][0], logo[whose], *where), bare[wall][1])
-            for name, (wall, whose, *where) in out.items() if whose in logo}
+    return {name: (*bare[wall], logo[whose], *where) for name, (wall, whose, *where) in out.items() if whose in logo}
 
 
 # Names. The first font of each is the one most like the disc's, but comes with Office: the second is always there
@@ -340,30 +419,33 @@ TROPHY = ("Perpetua", "Palatino Linotype"), True, False
 SCRIPT = ("Palace Script MT", "Palatino Linotype"), False, True
 
 
-def banners() -> dict:
-    """What is written below who lifts a cup, 256 x 16 in 16 greys, by the checksum of the disc's."""
-    names = {"2F6A9A9F": ("AFRICA CUP OF NATIONS", PLAIN, 20, 1.1), "AD9D685F": ("COPA AMÉRICA", SLANTED, 20, 1.13),
-             "E86035DF": ("ASIAN CUP", PLAIN, 20, 1.1), "592B7890": ("UEFA EURO", PLAIN, 50, 1.1),
-             "0CE2FE3B": ("UEFA Europa League", CAPITALS, 30, 1)}
+def names() -> dict:
+    """What banner() writes in the place of the disc's, by the checksum of that."""
+    out = {"2F6A9A9F": ("AFRICA CUP OF NATIONS", PLAIN, 20, 1.1), "AD9D685F": ("COPA AMÉRICA", SLANTED, 20, 1.13),
+           "E86035DF": ("ASIAN CUP", PLAIN, 20, 1.1), "592B7890": ("UEFA EURO", PLAIN, 50, 1.1),
+           "0CE2FE3B": ("UEFA Europa League", CAPITALS, 30, 1)}
     for country, (first, second, cup) in logos.COUNTRIES.items():
-        names["CEE63AB8 " + country] = first, CAPITALS, 30, 1
-        names["1DC94E85 " + country] = cup, CAPITALS, 30, 1
-        names["AEE9FF9E " + country] = "%s (%s)" % (cup, second), CAPITALS, 30, 1
-    out = {}
-    for name, (text, font, gap, wider) in names.items():
-        written = lettering.line(text, *font, gap, 0.8 if font is CAPITALS else 0)
-        row = -lettering.bounds(lettering.letters("H", *font)["H"][1])[1] / 12     # a capital is 12 rows high
-        left, _, right, _ = lettering.bounds(written)
-        width, greys = min(236, round((right - left) / row * wider)), bytearray(b"\xFF" * 4096)
-        for i, much in enumerate(lettering.covered(written, (left, -14 * row, right, 2 * row), width, 16)):
-            greys[i // width * 256 + (256 - width) // 2 + i % width] -= 17 * round(min(1, much * 1.12) * 15)
-        out["8CAA " + name] = 256, 16, b"".join(bytes((grey, grey, grey, 255)) for grey in greys)
-    return out
+        out["CEE63AB8 " + country] = first, CAPITALS, 30, 1
+        out["1DC94E85 " + country] = cup, CAPITALS, 30, 1
+        out["AEE9FF9E " + country] = "%s (%s)" % (cup, second), CAPITALS, 30, 1
+    return {"8CAA " + name: what for name, what in out.items()}
 
 
-def trophy(data: bytes) -> dict:
+def banner(text: str, font: tuple, gap: int, wider: float, times: int = 1) -> tuple:
+    """What is written below who lifts a cup: 256 x 16 in 16 greys, or `times` as large."""
+    written = lettering.line(text, *font, gap, 0.8 if font == CAPITALS else 0)
+    row = -lettering.bounds(lettering.letters("H", *font)["H"][1])[1] / 12     # a capital is 12 rows high
+    left, _, right, _ = lettering.bounds(written)
+    side, width = 256 * times, times * min(236, round((right - left) / row * wider))
+    greys = bytearray(b"\xFF" * (16 * times * side))
+    for i, much in enumerate(lettering.covered(written, (left, -14 * row, right, 2 * row), width, 16 * times)):
+        greys[i // width * side + (side - width) // 2 + i % width] -= 17 * round(min(1, much * 1.12) * 15)
+    return side, 16 * times, b"".join(bytes((grey, grey, grey, 255)) for grey in greys)
+
+
+def trophy(data: bytes, times: int = 1) -> tuple:
     """The Champions League's, with its metal made whole where a name was and the real one engraved."""
-    (width, height, rgba), number = picture(data, 0x8CA0)
+    (width, height, rgba), _ = picture(data, 0x8CA0)
     out = bytearray(rgba)
     for first, last, top, bottom in (200, 314, 202, 229), (180, 332, 234, 253):
         for x, y in itertools.product(range(first, last), range(top + 1, bottom)):
@@ -371,45 +453,98 @@ def trophy(data: bytes) -> dict:
             for k in range(4 * (x % width), 4 * (x % width) + 3):       # the metal goes round
                 above, below = rgba[4 * width * top + k], rgba[4 * width * bottom + k]
                 out[4 * width * y + k] = round(above * (1 - much) + below * much)
+    width, height, rgba = finer((width, height, bytes(out)), times)
+    out = bytearray(rgba)
     for text, font, gap, middle, row, wide, high in (("UEFA", CAPITALS, 100, 255.5, 205, 84, 22),
                                                      ("CHAMPIONS LEAGUE", TROPHY, 30, 256, 237, 140, 14)):
         written = lettering.line(text, *font, gap)
         left, top, right, _ = lettering.bounds(written)
+        wide, high = wide * times, high * times
         cover = lettering.covered(written, (left, top, right, 0), wide, high)
 
         def at(x: int, y: int) -> float:
             return cover[y * wide + x] if 0 <= x < wide and 0 <= y < high else 0.0
-        for y, x in itertools.product(range(-1, high + 1), range(-1, wide + 1)):
-            edge = (at(x - 1, y) - at(x + 1, y)) * 0.75 + (at(x, y - 1) - at(x, y + 1)) * 0.35
-            i = 4 * ((row + y) * width + (round(middle - wide / 2) + x) % width)
+        for y, x in itertools.product(range(-times, high + times), range(-times, wide + times)):
+            edge = (at(x - times, y) - at(x + times, y)) * 0.75 + (at(x, y - times) - at(x, y + times)) * 0.35
+            i = 4 * ((row * times + y) * width + (round(middle * times - wide / 2) + x) % width)
             glow = edge * 0.8 * (60 + 0.55 * max(out[i:i + 3]))
             for k in range(i, i + 3):
                 out[k] = min(255, max(0, round(out[k] * (1 - 0.3 * at(x, y)) + glow)))
-    return {"8CA0 " + number: (width, height, bytes(out))}
+    return width, height, bytes(out)
 
 
-def plate(data: bytes) -> dict:
-    """The one on the Europa League's cup in the museum: its two lines, in the disc's gold."""
-    (width, height, rgba), number = picture(data, 0x73F5)
+def thick(thin: list) -> list:
+    """An outline, a little wider on every side."""
+    round_it = [(14 * math.cos(k * math.pi / 8), 14 * math.sin(k * math.pi / 8)) for k in range(16)]
+    return thin + [[(x + a, y + b) for x, y in contour] for a, b in round_it for contour in thin]
+
+
+def shield(data: bytes, times: int = 1) -> tuple:
+    """The Europa League's, as it is lifted: its name goes round above the ball, in gold that shines as the metal does."""
+    (width, height, rgba), _ = picture(data, 0x8CA0)
+    out = bytearray(rgba)
+    golden = {i for i in range(64 * width) if 74 < math.dist(divmod(i, width), (105, 128)) < 103
+              and rgba[4 * i] - rgba[4 * i + 2] > 7}
+    for i in golden:                                        # the made-up name's: as the metal near it
+        near = [(4 * j, math.hypot(x, y) ** -3) for x in range(-7, 8) for y in range(-7, 8)
+                if (j := i + y * width + x) not in golden]
+        for k in range(3):
+            out[4 * i + k] = round(sum(rgba[j + k] * much for j, much in near) / sum(much for _, much in near))
+    width, height, rgba = finer((width, height, bytes(out)), times)
+    out, name = bytearray(rgba), thick(lettering.line("EUROPA LEAGUE", *SCRIPT, 20))
+    left, top, right, bottom = lettering.bounds(name)
+
+    def bent_round(x: float, y: float) -> tuple:
+        turn, reach = 1.64 * ((x - left) / (right - left) - 0.5), 80 + 17 * (bottom - y) / (bottom - top)
+        return 128 + reach * math.sin(turn), 105 - reach * math.cos(turn)
+    name = [[bent_round(*point) for point in contour] for contour in name]
+    for i, much in enumerate(lettering.covered(name, (0, 0, 256, 64), width, 64 * times)):
+        for k, gold in enumerate((2.55, 1.7, 0.75), 4 * i):
+            out[k] = round(out[k] * (1 - much) + min(255, out[k] * gold) * much)
+    return width, height, bytes(out)
+
+
+def plate(data: bytes, times: int = 1) -> tuple:
+    """The same cup's in the museum: the two lines of its name, in the disc's gold."""
+    (width, height, rgba), _ = picture(data, 0x73F5)
     ground, below = rgba[-4:], [rgba[i:i + 4] for i in range(4 * width * 140, len(rgba), 4)]
     gold = max(set(below) - {ground}, key=below.count)
-    out = bytearray(rgba[:4 * width * 140] + ground * (width * (height - 140)))
+    width, height, rgba = finer((width, height, rgba[:4 * width * 140] + ground * (width * (height - 140))), times)
+    out = bytearray(rgba)
     for text, left, right, top in ("EUROPA", 15, 253, 148), ("LEAGUE", 24, 250, 200):
-        thin = lettering.line(text, *SCRIPT, 20)
-        round_it = [(14 * math.cos(k * math.pi / 8), 14 * math.sin(k * math.pi / 8)) for k in range(16)]
-        thick = thin + [[(x + a, y + b) for x, y in contour] for a, b in round_it for contour in thin]
-        for i, much in enumerate(lettering.covered(thick, lettering.bounds(thick), right - left, 36)):
-            at, much = 4 * ((top + i // (right - left)) * width + left + i % (right - left)), min(1, much * 1.1)
+        name, wide = thick(lettering.line(text, *SCRIPT, 20)), (right - left) * times
+        for i, much in enumerate(lettering.covered(name, lettering.bounds(name), wide, 36 * times)):
+            at, much = 4 * ((top * times + i // wide) * width + left * times + i % wide), min(1, much * 1.1)
             out[at:at + 3] = bytes(round(a + (b - a) * much) for a, b in zip(ground, gold[:3]))
-    return {"73F5 " + number: (width, height, bytes(out))}
+    return width, height, bytes(out)
 
 
 def pictures(disc, logo: dict) -> tuple:
-    """{the name logos.py knows it by: the picture}, with the logos there are: {competition: its picture}. Then those that
-    large.py can't enlarge, four times the disc's."""
-    out = {**walls(disc, logo), **banners(), **trophy(entry(disc, "0_TEXT.AFS", 106)),
-           **plate(entry(disc, "0_TEXT.AFS", 725))}
-    if "Champions League" not in logo:
-        return out, {}
-    first, large = opening(logo["Champions League"], picture(entry(disc, "E_TEXT.AFS", 229), 0x4EDB)[0])
-    return {**out, **first}, large
+    """{the name logos.py knows it by: the picture}, with the logos there are: {competition: its picture}. Then what makes
+    each again, larger, for large.py: (a function, what of)."""
+    small, large = {}, {}
+    for name, (wall, shades, *what) in walls(disc, logo).items():
+        small[name], large[name] = painted(engraved(wall, *what), shades), (large_wall, wall, shades, *what)
+    for name, what in names().items():
+        small[name], large[name] = banner(*what), (banner, *what, 8)
+    for at, number, how in (106, 0x8CA0, trophy), (105, 0x8CA0, shield), (725, 0x73F5, plate):
+        data = entry(disc, "0_TEXT.AFS", at)
+        name = "%X %s" % (number, picture(data, number)[1])
+        small[name], large[name] = how(data), (how, data, 4)
+    if "Champions League" in logo:
+        first, again = opening(logo["Champions League"], picture(entry(disc, "E_TEXT.AFS", 229), 0x4EDB)[0])
+        small.update(first)
+        large.update((name, (tuple, one)) for name, one in again.items())      # those are made already
+    return small, large
+
+
+def others(disc) -> dict:
+    """{(pixels, palette, width): what makes it again, larger} of the banners' grounds, the trophies and the museum's plates
+    that stay as the disc has them."""
+    out = {}
+    for at in *range(94, 113), 725:
+        data = entry(disc, "0_TEXT.AFS", at)
+        for number in (0x73F2, 0x73F3, 0x73F4, 0x73F6) if at == 725 else (0x8CA9,) if at in (105, 106) else (0x8CA9, 0x8CA0):
+            pixels, palette, width, height = stored(data, number)
+            out[pixels, palette, width] = finer, picture(data, number)[0], 8 if height == 32 else 4
+    return out
