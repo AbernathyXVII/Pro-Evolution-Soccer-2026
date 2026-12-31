@@ -912,6 +912,7 @@ bool DetailsImproved() { return Setting("details") == "improved"; }
 void SetWindowDetails(const std::string& details) {
     SetSetting("details", details);
     SetGpuTextureFilter(DetailsImproved() ? 4 : 0, 16);
+    ShowGpuLetters(DetailsImproved());
 #ifdef PS2HOST_VULKAN
     if (g_display) g_display->SetAntiAliasing(DisplayAntiAliasing(AntiAliasingWanted()));
 #endif

@@ -86,6 +86,14 @@ std::vector<u32> g_pipeline_hints;      // SetGpuPipelineHints
 void SetGpuPipelineHints(const u32* keys, std::size_t count) { g_pipeline_hints.assign(keys, keys + count); }
 
 namespace {
+Lettering g_lettering;                  // SetGpuLetters'
+std::atomic<bool> g_letters{false};     // ShowGpuLetters'
+}  // namespace
+
+void SetGpuLetters(Lettering lettering) { g_lettering = std::move(lettering); }
+void ShowGpuLetters(bool on) { g_letters = on; }
+
+namespace {
 // SetGpuDrawTag's: the textures (TBP) whose draws a game tags, and the tags.
 std::atomic<u32> g_tag_tbp{~0u}, g_tag_bits{0};
 // SetGpuScaleRule's, as asked and as the renderer has it.
@@ -216,6 +224,7 @@ struct Cached {
     bool indexed = false;           // in its pages' lists (Bridge::IndexTexture)
     u64 decoded_serial = 0;         // Bridge::serial when decoded
     u64 content = 0;                // a hash of its blocks when decoded
+    u32 letters = 0;                // GsDrawState::letters, of what was decoded (LettersOf)
     bool decoded = false;
     // The images whose blocks it can share (all they could ever cover), as of
     // `owned_seen` images: images are only ever added, and live as long as
@@ -253,6 +262,8 @@ struct Bridge {
     std::map<std::tuple<u32, u32, u32, bool>, Owned> owned;
     std::unordered_map<u64, Cached> textures;
     std::list<u64> texture_lru;     // most recent first
+    std::map<std::vector<u32>, u32> letter_boxes;   // what the renderer has (LetterBoxes), and where
+    u32 letter_box_count = 0;
     // The textures over each page (32 blocks) of local memory, for what a
     // write there invalidates: scanning all 2,048 on every write was 3% of a
     // race. Elements of `textures` stay put until erased. Each with its
@@ -979,7 +990,63 @@ bool Replace(Bridge& b, Cached& t) {
     return true;
 }
 
-u64 CachedTexture(Bridge& b, const gs::Context& c, u64 texa, u32 tw, u32 th) {
+/* GsDrawState::letters for a texture being decoded: a font's page by its CLUT;
+   by its texels, where the CPU has them, a picture with words, or the signs
+   put together on a page. shortcut: a run's boxes stay (kLetterBoxes in all:
+   over a thousand pages of signs), past them new words are drawn as they were;
+   free them with their textures if a game ever gets there. */
+u32 LettersOf(Bridge& b, const gs::Context& c, u64 texa, u32 tw, u32 th, bool texels) {
+    const Lettering& l = g_lettering;
+    const u32 psm = Bits(c.tex0, 20, 6), csa = Bits(c.tex0, 56, 5);
+    if (psm == gs::PSMT4 && !(ClutRowsOf(psm, csa) & ~b.clut_cpu)) {
+        const u32* clut = &gs::TheGs().Clut()[(csa & 15) * 16];
+        for (const std::array<u8, 8>& f : l.fonts)
+            if (std::equal(f.begin(), f.end(), clut, [](u8 alpha, u32 entry) { return alpha == entry >> 24; })) {
+                const u32 lift = 16 * (7 * f[1] - f[7]) / (6 * f[7]);       // an even first step would be a seventh
+                return f[7] | clut[8] >> 24 << 8 | lift << 17;
+            }
+    }
+    if (!texels || l.pictures.empty()) return 0;
+    const gs::Memory& memory = gs::TheGs().memory;
+    const texture_pack::Name name = texture_pack::NameOf(memory, c.tex0, 0, texa, gs::TheGs().Clut().data());
+    std::vector<u32> boxes;
+    const auto add = [&](const LetterBox& box, u32 x, u32 y) {
+        boxes.push_back((x + box.x0) | (x + box.x1) << 12 | u32(box.kind) << 24);
+        boxes.push_back((y + box.y0) | (y + box.y1) << 12);
+    };
+    for (const LetterPicture& p : l.pictures)
+        if (std::find(p.textures.begin(), p.textures.end(), name.texture) != p.textures.end())
+            for (const LetterBox& box : p.boxes) add(box, 0, 0);
+    if (psm == gs::PSMT8 && name.clut == l.sign_clut) {
+        std::vector<unsigned char> sign;
+        for (u32 y = 0; y < th; y += l.sign_pitch)
+            for (u32 x = 0; x < tw; x += l.sign_pitch)
+                for (const LetterSign& s : l.signs) {
+                    if (x + s.width > tw || y + s.height > th) continue;
+                    sign.clear();
+                    for (u32 i = 0; i < u32(s.width) * s.height; ++i)
+                        sign.push_back(u8(memory.Read(Bits(c.tex0, 0, 14), Bits(c.tex0, 14, 6), x + i % s.width,
+                                                      y + i / s.width, psm)));
+                    if (Hash(sign.data(), sign.size()) == s.texels) add(s.box, x, y);
+                }
+    }
+    const u32 count = u32(boxes.size() / 2);
+    if (!count || count > 63) return 0;
+    // Written once: another texture may have the same.
+    const auto [at, added] = b.letter_boxes.emplace(boxes, b.letter_box_count);
+    if (added) {
+        if (b.letter_box_count + count > ps2gpu::GsRenderer::kLetterBoxes) {
+            b.letter_boxes.erase(at);
+            return 0;
+        }
+        b.renderer->LetterBoxes(b.letter_box_count, boxes.data(), count);
+        b.letter_box_count += count;
+    }
+    return 1u << 16 | count << 10 | (at->second & 1023) | at->second >> 10 << 17;
+}
+
+/* `letters`: GsDrawState's, for this texture. */
+u64 CachedTexture(Bridge& b, const gs::Context& c, u64 texa, u32 tw, u32 th, u32* letters) {
     const u32 tbp = Bits(c.tex0, 0, 14), tbw = Bits(c.tex0, 14, 6), psm = Bits(c.tex0, 20, 6);
     // What decides the decoded texels: where and how it is stored (TBP0, TBW,
     // PSM, TW, TH), how a region mode wraps it (CLAMP), TEXA, the CLUT's
@@ -1104,6 +1171,7 @@ u64 CachedTexture(Bridge& b, const gs::Context& c, u64 texa, u32 tw, u32 th) {
         gpu_holds_now = true;
         gpu_decode();
         t.replaced = t.pack_pending = false;
+        t.letters = LettersOf(b, c, texa, tw, th, false);
         b.Validated(&t);
         t.decoded = false;              // the CPU's copy was not read: no hash to compare
     }
@@ -1132,6 +1200,7 @@ u64 CachedTexture(Bridge& b, const gs::Context& c, u64 texa, u32 tw, u32 th) {
                 t.pack_name = texture_pack::NameOf(gs::TheGs().memory, c.tex0, c.clamp, texa,
                                                    gs::TheGs().Clut().data());
             if (!pack || !Replace(b, t)) gpu_decode();
+            t.letters = LettersOf(b, c, texa, tw, th, true);
             static std::set<std::string> dumped;
             std::vector<u32> pixels;
             u32 w = 0, h = 0;
@@ -1150,6 +1219,7 @@ u64 CachedTexture(Bridge& b, const gs::Context& c, u64 texa, u32 tw, u32 th) {
     // Its file read since. Last: a texture sent again every frame, always the
     // same (PES 5's lists of crests), is never found valid above.
     if (t.pack_pending && pack) Replace(b, t);
+    *letters = g_letters.load(std::memory_order_relaxed) ? t.letters : 0;
     const u64 renderer_key = t.renderer_key;
     // Keep the cache bounded: the least recently used go (4,096: a race keeps
     // over 2,048 about, and each one evicted came back decoded again).
@@ -1962,7 +2032,7 @@ void OnDraw(const gs::Gs::DrawCall& call) {
         }
         if (!state.texture_target) {
             if (s.primary) {
-                state.texture = CachedTexture(s, c, call.texa, tw, th);
+                state.texture = CachedTexture(s, c, call.texa, tw, th, &state.letters);
             } else {
                 // Decoded again when the texture's registers change, local memory
                 // is uploaded into, or a draw since went into the texture's blocks.
@@ -2354,6 +2424,7 @@ bool StartGpuRenderer(std::string* error, GpuMode mode, bool show) {
     g_bridge = &bridge;
     OpenTexturePack();
     if (DetailsImproved()) SetGpuTextureFilter(4, 16);
+    ShowGpuLetters(DetailsImproved());
     bridge.primary = mode == GpuMode::Primary;
     // The CPU's waits for the GPU, on the profiler's timeline, by why.
     ps2gpu::SetGpuWaitObserver([](const char* why, std::uint64_t from_ns, std::uint64_t to_ns) {

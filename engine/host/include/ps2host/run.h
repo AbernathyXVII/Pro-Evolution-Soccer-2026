@@ -472,7 +472,8 @@ u32 SupersamplingFactor();
    "improved" - what the game's own textures and models hold, shown: mipmapped
    textures filtered anisotropically (the grass of a pitch seen along it), and
    supersampling, "ssaa2" where "antialiasing" is not set (thin things whole,
-   a net; edges smooth). */
+   a net; edges smooth), and the letters a game has declared sharp
+   (SetGpuLetters). */
 void SetWindowDetails(const std::string& details);
 bool DetailsImproved();
 /* A line after the window's title (a game's tool says what it is doing);
@@ -743,6 +744,34 @@ bool FramePacingDefault();
    the background - none made in the middle of a player's first race
    (ps2gpu::SetPipelineHints). Called as the game's overrides register. */
 void SetGpuPipelineHints(const u32* keys, std::size_t count);
+/* The letters in a game's 2D pictures, made for the PS2's 448 lines: drawn as
+   shapes at the target's own pixels, the same letters with sharp edges, while
+   "details" is "improved" (gs.frag's Letters and Words). What is not declared
+   is drawn as it was, and what is around the words. Called as the game's
+   overrides register. */
+struct LetterBox {
+    u16 x0, y0, x1, y1;         // in texels, x1 and y1 past the last
+    u8 kind;                    // 0 letters brighter than what is under them, 1 darker; + 2 outlined
+};
+struct LetterPicture {
+    std::vector<u64> textures;  // the first of the numbers PS2HOST_TEXTURE_DUMP names it with: one a language, say
+    std::vector<LetterBox> boxes;       // where its words are, at most 63
+};
+struct LetterSign {
+    u64 texels;                 // XXH3 of its width x height texels
+    u8 width, height;
+    LetterBox box;
+};
+struct Lettering {
+    std::vector<std::array<u8, 8>> fonts;   // the pages of fonts (PSMT4): the alphas of their CLUTs' entries 0-7,
+                                // from no letter to all of it, evenly - entry 8 is an outline's
+    std::vector<LetterPicture> pictures;
+    u64 sign_clut;              // the pages the game puts signs together on (PSMT8): their CLUT's XXH3 (the second
+    u32 sign_pitch;             // of the dump's numbers), the texels from one sign to the next, and those with letters
+    std::vector<LetterSign> signs;
+};
+void SetGpuLetters(Lettering lettering);
+void ShowGpuLetters(bool on);
 /* A game's tag on the GPU's draws that sample the texture at TBP
    (ps2gpu::GsDrawState::tag; 0 none): bit 0 a car's paint reflecting a
    sphere map, its blend's share by a Fresnel term. One texture at a time. */

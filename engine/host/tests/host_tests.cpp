@@ -1281,6 +1281,79 @@ void TextureSentAgainGetsItsFile() {
     std::error_code ignored;
     fs::remove(file, ignored);
 }
+/* The words of a picture a game has declared, and the signs it puts together on a page, are drawn with sharp edges
+   where they are drawn larger; as they were while that is off. Through the GS and the renderer of the test above. */
+void DeclaredLettersAreSharp() {
+    using namespace ps2host::gs;
+    if (!ps2host::GpuPrimary()) return;
+    Gs& gs = TheGs();
+    // 16 x 16 at 8 bits: a light stroke of four texels on dark, half of one on either side.
+    const u32 palette = 0x2500, page = 64;
+    static const u8 stroke[16] = {0, 0, 0, 0, 0, 1, 2, 2, 2, 2, 1};
+    static const u32 colours[256] = {0x80000000, 0x80808080, 0x80FFFFFF};
+    const auto tex0 = [&](u32 block) {
+        return block | u64(2) << 14 | u64(PSMT8) << 20 | u64(4) << 26 | u64(4) << 30 | u64(1) << 34 | u64(1) << 35 |
+               u64(palette) << 37 | u64(1) << 61;
+    };
+    const auto send = [&](u32 block, u32 width, u32 psm) {
+        gs.WriteRegister(0x50, u64(block) << 32 | u64(width) << 48 | u64(psm) << 56);   // BITBLTBUF
+        gs.WriteRegister(0x51, 0);                                                      // TRXPOS
+        gs.WriteRegister(0x52, 16 | u64(16) << 32);                                     // TRXREG
+        gs.WriteRegister(0x53, 0);                                                      // TRXDIR: host to local
+    };
+    const auto upload = [&](u32 block) {
+        send(palette, 1, PSMCT32);
+        gs.Image(reinterpret_cast<const u8*>(colours), 64);
+        send(block, 2, PSMT8);
+        for (int y = 0; y < 16; ++y) gs.Image(stroke, 1);
+        gs.WriteRegister(0x06, tex0(block));
+        return ps2host::texture_pack::NameOf(gs.memory, tex0(block), 0, 0, gs.Clut().data());
+    };
+    // Four times as large: the pixels of a row in its upper half, and of one in its lower, neither dark nor light.
+    const auto soft = [&] {
+        gs.WriteRegister(0x4C, page / 32 | u64(1) << 16 | u64(PSMCT32) << 24);          // FRAME: 64 wide
+        gs.WriteRegister(0x40, u64(63) << 16 | u64(63) << 48);                          // SCISSOR
+        gs.WriteRegister(0x14, 1 << 5 | 1 << 6);                                        // TEX1: bilinear
+        gs.WriteRegister(0x00, 6 | 1 << 4 | 1 << 8);                                    // PRIM: a sprite, TME, FST
+        gs.WriteRegister(0x03, 0);
+        gs.WriteRegister(0x05, 0);
+        gs.WriteRegister(0x03, 256 | 256 << 16);
+        gs.WriteRegister(0x05, 1024 | 1024 << 16);
+        std::array<int, 2> n{};
+        for (int half = 0; half < 2; ++half) {
+            gs.WriteRegister(0x50, page | u64(1) << 16 | u64(PSMCT32) << 24);
+            gs.WriteRegister(0x51, u64(half ? 48 : 16) << 16);
+            gs.WriteRegister(0x52, 64 | u64(1) << 32);
+            gs.WriteRegister(0x53, 1);                                                  // local to host
+            u32 row[64] = {};
+            gs.TakeDownload(reinterpret_cast<std::uint8_t*>(row), sizeof row);
+            for (u32 pixel : row) n[half] += (pixel & 0xFF) > 4 && (pixel & 0xFF) < 0xFB;
+        }
+        return n;
+    };
+    ps2host::Lettering letters{};
+    const ps2host::texture_pack::Name name = upload(0x2400);
+    letters.pictures = {{{name.texture}, {{0, 0, 16, 16, 0}}}};
+    ps2host::SetGpuLetters(letters);
+    ps2host::ShowGpuLetters(true);
+    std::array<int, 2> n = soft();
+    Check(n[0] <= 6 && n[1] <= 6, "a declared picture's words have sharp edges");
+    ps2host::ShowGpuLetters(false);
+    n = soft();
+    Check(n[0] >= 12 && n[1] >= 12, "and as they were with the letters off");
+    // As a page of signs, elsewhere in memory: the one on it is its upper half.
+    letters.pictures = {{{1}, {{0, 0, 16, 16, 0}}}};
+    letters.sign_clut = name.clut;
+    letters.sign_pitch = 16;
+    letters.signs = {{0xb279b607a489783d, 16, 8, {0, 0, 16, 8, 0}}};
+    ps2host::SetGpuLetters(letters);
+    ps2host::ShowGpuLetters(true);
+    upload(0x2440);
+    n = soft();
+    Check(n[0] <= 6 && n[1] >= 12, "a sign on a page is found by its texels, and is sharp alone");
+    ps2host::ShowGpuLetters(false);
+    ps2host::SetGpuLetters({});
+}
 #endif
 
 // VIF1 into a VU: a microprogram loaded with MPG and run with MSCAL, UNPACK's
@@ -3052,6 +3125,7 @@ int main() {
     ThePanelAsksBeforeItQuits();
 #if PS2HOST_VULKAN
     TextureSentAgainGetsItsFile();
+    DeclaredLettersAreSharp();
 #endif
     std::printf(g_failures ? "host tests: %d failed\n" : "host tests: all passed\n", g_failures);
     return g_failures ? EXIT_FAILURE : EXIT_SUCCESS;

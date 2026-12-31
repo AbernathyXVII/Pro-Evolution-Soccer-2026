@@ -18,6 +18,7 @@
 #include "mods.h"
 #include "panel_words.h"
 #include "widescreen.h"
+#include "words.h"
 
 #include "ps2host/disc.h"
 #include "ps2host/bindings.h"
@@ -236,6 +237,7 @@ void RegisterGameOverrides() {
     // start, they stand in for a draw's own, so a new PC's first match waits for none of them.
     static constexpr u32 blends[] = {0x8089, 0x0089, 0x0055, 0x1089, 0x0091, 0x0E00, 0x80C9};
     ps2host::SetGpuPipelineHints(blends, std::size(blends));
+    words::Declare();
     ps2host::SetPadHook(EveryFrame);
     ps2host::Override(0x0010F460u, DIntr, "DIntr: interrupts enabled before the critical section");
     ps2host::Override(0x00105E70u, NotInterruptContext, "kernel: normal thread, not interrupt context");

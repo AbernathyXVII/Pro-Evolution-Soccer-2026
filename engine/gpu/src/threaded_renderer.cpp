@@ -273,6 +273,13 @@ public:
         Put(clut, 1024);
         End();
     }
+    void LetterBoxes(std::uint32_t first, const std::uint32_t* boxes, std::uint32_t count) override {
+        Op(kLetters, 8 + std::size_t(count) * 8);
+        Put(&first, 4);
+        Put(&count, 4);
+        Put(boxes, std::size_t(count) * 8);
+        End();
+    }
     void ReloadKeepsColour(bool keep) override {
         const std::uint32_t k = keep;
         Op(kReloadKeepsColour, 4);
@@ -425,7 +432,7 @@ private:
         kDrawRun, kDraw, kDrawSame, kFlush, kKick, kUploadTexture, kUseReplacement, kUploadDepth, kUploadTarget,
         kReleaseTexture, kMemoryWrite, kMemoryPatch, kTargetFromMemory, kDepthFromMemory, kTextureFromMemory,
         kClutFromMemory, kClutRows, kReloadKeepsColour, kTargetRowsFromMemory, kDepthRowsFromMemory,
-        kTargetToMemory, kDepthToMemory, kChannelShuffle, kRunEffect, kUploadReplacement,
+        kTargetToMemory, kDepthToMemory, kChannelShuffle, kRunEffect, kUploadReplacement, kLetters,
     };
     // UploadReplacement's queued and not yet seen made, by id (the GS
     // thread's alone); the device's block compression, asked once.
@@ -627,6 +634,13 @@ private:
                     const auto rows = Take<std::uint32_t>(at);
                     std::memcpy(clut_, at, sizeof clut_);
                     r.ClutRows(clut_, rows);
+                    break;
+                }
+                case kLetters: {
+                    const auto first = Take<std::uint32_t>(at), count = Take<std::uint32_t>(at);
+                    std::vector<std::uint32_t> boxes(std::size_t(count) * 2);
+                    std::memcpy(boxes.data(), at, boxes.size() * 4);
+                    r.LetterBoxes(first, boxes.data(), count);
                     break;
                 }
                 case kReloadKeepsColour: r.ReloadKeepsColour(Take<std::uint32_t>(at) != 0); break;

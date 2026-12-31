@@ -256,10 +256,10 @@ proved itself in PCSX2's hardware renderers, made smaller:
 
 A pipeline is keyed (`PipelineKey`, `Features` in gs_renderer.cpp) by the
 blend and its operands, the write mask and logic op (bits 0-15), and what
-the draw may use of gs.frag (bits 16-27, inverted: texturing, a texture
+the draw may use of gs.frag (bits 16-29, inverted: texturing, a texture
 pack's replacement, mipmaps, bilinear filtering, TEXA's expansion, a finer
 target, sprite snapping, fog, the alpha test, PABE, logic ops, 16-bit
-targets). Those are a specialisation constant: a kind of draw's pipeline
+targets, a font's letters, a picture's words). Those are a specialisation constant: a kind of draw's pipeline
 leaves out the rest of the shader - the same results, without the work and
 registers of what it never does. On an Intel UHD at 2x the shader was the
 GPU's whole time (a trivial shader dropped no frames, the whole one 493 in
@@ -271,7 +271,7 @@ kept there (gpu_pipeline_cache.bin) and the keys drawn with are listed
 beside it (gpu_pipelines.txt). A worker thread makes them: the listed keys
 and the game's own (`SetGpuPipelineHints`) from the start, a new kind of
 draw when it first comes - drawn meanwhile with the whole shader's pipeline
-for its blend (made at once if there is none). A cold driver takes 0.3-0.7 s
+for its blend (made at once if there is none). A cold driver takes 0.3-0.8 s
 for one; none is made in the middle of a race. Scripted runs keep no cache
 and make every pipeline at once, so their pictures test the specialised
 shaders. `PS2HOST_PIPELINE_LOG=1` logs each pipeline made and how long it
@@ -325,8 +325,22 @@ environment):
   screen, trilinear and anisotropic (tag bit 1;
   `PS2HOST_MODERN_TEXTURES=1` for a replay).
 - `SetWindowDetails("improved")` (the settings panel's "Details"): the
-  anisotropic filter on what the game mipmaps (`SetGpuTextureFilter`), and
-  supersampling, `ssaa2`, unless `antialiasing` is set.
+  anisotropic filter on what the game mipmaps (`SetGpuTextureFilter`),
+  supersampling, `ssaa2`, unless `antialiasing` is set, and the letters of
+  `SetGpuLetters` sharp.
+- `SetGpuLetters(lettering)`: what in a game's 2D pictures is lettering - its
+  fonts (by their CLUTs' alphas), the pictures with words in them (by their
+  texels' checksum, the first number `PS2HOST_TEXTURE_DUMP` names a texture
+  with, and the boxes the words are in) and the signs it puts together on a
+  page (by their own texels'). Made for 448 lines, its strokes are a texel or
+  two wide: enlarged, they are all blur. gs.frag's `Letters` and `Words` take
+  the texels for how much of each a letter covers, make a smooth surface of
+  that and draw the letter where it is over half, with an edge one pixel of
+  the target's wide: the same letters, in the same place and colours. Only
+  where a texel is drawn larger than a pixel: at the PS2's own resolution
+  nothing changes. A texture pack's file for a texture goes before this.
+  `SharpLetters` (renderer_tests) and `DeclaredLettersAreSharp` (host_tests)
+  check it.
 - `GpuName()` lets a game weigh its defaults by the GPU.
 
 Burnout 3's use of all this: games/burnout3/port/graphics.cpp, FINDINGS

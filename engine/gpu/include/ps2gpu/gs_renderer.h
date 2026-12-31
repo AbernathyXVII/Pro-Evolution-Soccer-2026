@@ -151,6 +151,13 @@ struct GsDrawState {
        the player's filter forced (1 nearest, 2 bilinear, 3 trilinear or
        anisotropic), which a texture pack's replacement follows too. */
     std::uint32_t tag = 0;
+    /* Letters in the texture, drawn as shapes where they are drawn larger
+       (gs.frag's Letters and Words): a page of a font's - bits 0-7 the alpha
+       of a texel wholly in a letter, 8-15 its outline's (0 none), 17-19 how
+       much more its other alphas are than what a letter covers - or, bit 16,
+       a picture with words - bits 0-9 and 17-19 the first of its boxes
+       (LetterBoxes), 10-15 how many. */
+    std::uint32_t letters = 0;
 };
 
 /* A texture in GS local memory, and how its texels expand: TEX0's TBP0 (in
@@ -337,6 +344,12 @@ public:
     /* Rows of the GPU's CLUT (16 entries each; bit r of `rows` for row r)
        from the host's copy, `clut` being all 256 entries. */
     virtual void ClutRows(const std::uint32_t* clut, std::uint32_t rows) = 0;
+    /* The boxes a picture's words are in (GsDrawState::letters), written at
+       place `first` of the kLetterBoxes there is room for: two numbers each,
+       as gs.frag's boxes[] has them - x0 | x1 << 12 | kind << 24 and
+       y0 | y1 << 12, in texels. */
+    static constexpr std::uint32_t kLetterBoxes = 8192;
+    virtual void LetterBoxes(std::uint32_t first, const std::uint32_t* boxes, std::uint32_t count) = 0;
     /* GsShuffle, on the target's image (and nothing in memory): false when
        this renderer cannot, the draw then made as it is. */
     virtual bool CanShuffle() const { return false; }

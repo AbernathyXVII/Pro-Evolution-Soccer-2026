@@ -3,6 +3,7 @@
  * as the software GS (engine/host/src/gs_draw.cpp) would have them.
  */
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 
@@ -519,6 +520,55 @@ void KeptToTiles(ps2gpu::GsRenderer& renderer) {
     renderer.SetScale(1);
 }
 
+/* Letters drawn larger than they were made have sharp edges: a font's, by their alpha, and a picture's words, in their
+   boxes alone. At their own size, and where none are declared, they are as they were. */
+void SharpLetters(ps2gpu::GsRenderer& renderer) {
+    // A stroke of four texels, half of one on either side.
+    std::vector<std::uint32_t> font(16 * 16), picture(16 * 16);
+    for (int i = 0; i < 16 * 16; ++i) {
+        const int x = i % 16, part = x >= 6 && x <= 9 ? 2 : x == 5 || x == 10 ? 1 : 0;
+        font[i] = Rgba(0xFF, 0xFF, 0xFF, 0x40 * part);
+        picture[i] = Rgba(0x20 + 0x60 * part, 0x40 + 0x50 * part, 0x60 + 0x40 * part, 0x80);
+    }
+    renderer.UploadTexture(92, font.data(), 16, 16);
+    renderer.UploadTexture(93, picture.data(), 16, 16);
+    const std::uint32_t box[2] = {16u << 12, 8u << 12};             // the picture's upper half
+    renderer.LetterBoxes(2000, box, 1);
+    ps2gpu::GsDrawState state = Target(0xB0);
+    state.textured = state.bilinear = true;
+    state.tfx = ps2gpu::TextureFunction::Decal;
+    state.wms = state.wmt = 1;                              // CLAMP
+    state.tw = state.th = 16;
+    auto drawn = [&](std::uint32_t texture, std::uint32_t letters, float size) {
+        state.texture = texture;
+        state.letters = letters;
+        Rect(renderer, state, 0, 0, size, size, 0x80808080);
+        std::vector<std::uint32_t> pixels;
+        std::uint32_t w = 0, h = 0;
+        renderer.ReadTarget(0xB0, 1, 0, &pixels, &w, &h);
+        pixels.resize(64 * 64);
+        return pixels;
+    };
+    // A row's pixels that are neither the stroke's nor what is around it.
+    auto soft = [](const std::vector<std::uint32_t>& pixels, int y) {
+        const std::uint32_t* row = &pixels[y * 64];
+        int n = 0;
+        for (int x = 0; x < 64; ++x) n += !Near(row[x], row[0], 4) && !Near(row[x], row[32], 4);
+        return n;
+    };
+    const std::uint32_t words = 1u << 16 | 1u << 10 | (2000 & 1023) | 2000 >> 10 << 17;
+    const auto blurred = drawn(92, 0, 64), letter = drawn(92, 0x80, 64);
+    Check(soft(blurred, 32) >= 12 && soft(letter, 32) <= 4 && letter[32 * 64 + 32] == Rgba(0xFF, 0xFF, 0xFF, 0x80) &&
+              letter[32 * 64] >> 24 == 0, "a font's letters drawn larger have sharp edges");
+    const auto plain = drawn(93, 0, 64), word = drawn(93, words, 64);
+    Check(soft(plain, 16) >= 12 && soft(word, 16) <= 6 && Near(word[16 * 64], picture[0]) &&
+              Near(word[16 * 64 + 32], picture[8]), "so have the words of a picture, their colours the same");
+    Check(std::equal(plain.begin() + 32 * 64, plain.end(), word.begin() + 32 * 64),
+          "what is outside their boxes is as it was");
+    const auto own = drawn(92, 0, 16), same = drawn(92, 0x80, 16);
+    Check(own == same, "letters drawn at their own size are as they were");
+}
+
 }  // namespace
 
 int main() {
@@ -550,6 +600,7 @@ int main() {
     WholeSprites(*renderer);
     Dithered(*renderer);
     KeptToTiles(*renderer);
+    SharpLetters(*renderer);
     if (g_failures) std::printf("gpu renderer tests: %d failed\n", g_failures);
     else std::printf("gpu renderer tests: all passed (%s)\n", gpu->Describe().c_str());
     return g_failures ? EXIT_FAILURE : EXIT_SUCCESS;

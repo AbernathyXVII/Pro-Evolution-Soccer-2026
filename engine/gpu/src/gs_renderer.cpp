@@ -146,10 +146,10 @@ constexpr std::uint32_t kFragmentOffset = 16;
 
 /* gs.frag's kFeatures: what a draw with these parameters may use (each bit
    as the shader has it), for a pipeline made without the rest. Kept in a
-   pipeline key's bits 16-27, inverted: a key without them is the whole
+   pipeline key's bits 16-29, inverted: a key without them is the whole
    shader. */
 constexpr int kFeatureShift = 16;
-constexpr std::uint32_t kFeatureBits = 0xFFFu;
+constexpr std::uint32_t kFeatureBits = 0x3FFFu;
 std::uint32_t Features(const FragmentParams& p) {
     std::uint32_t f = 0;
     if (p.textured) {
@@ -160,6 +160,8 @@ std::uint32_t Features(const FragmentParams& p) {
         if (p.tex_format & 0xFFu) f |= 16u;                         // kExpand
         if (p.scale > 1u) f |= 32u;                                 // kFine
         if (((p.blend_ops >> 8) & 255u) > 1u) f |= 64u;             // kSnap
+        if (p.tex_format & 0x1000u) f |= 8192u;                     // kWords
+        else if (p.tex_format >> 16) f |= 4096u;                    // kLetters
     }
     if (p.fge) f |= 128u;                                           // kFog
     if (p.atst != 1u || p.afail == 1u) f |= 256u;                   // kAlphaTest: anything discarded by it
@@ -437,8 +439,8 @@ bool SameBatch(const GsDrawState& x, const GsDrawState& y) {
     // Most primitives come with the very state of the one before (the
     // bridge's fast path): the same bytes are the same fields, at once.
     if (std::memcmp(&x, &y, sizeof x) == 0) return true;
-    return x.tag == y.tag && x.fbp == y.fbp && x.fbw == y.fbw && x.psm == y.psm && x.fbmsk == y.fbmsk &&
-           x.fba == y.fba && x.scissor_x0 == y.scissor_x0 &&
+    return x.tag == y.tag && x.letters == y.letters && x.fbp == y.fbp && x.fbw == y.fbw && x.psm == y.psm &&
+           x.fbmsk == y.fbmsk && x.fba == y.fba && x.scissor_x0 == y.scissor_x0 &&
            x.scissor_y0 == y.scissor_y0 && x.scissor_x1 == y.scissor_x1 && x.scissor_y1 == y.scissor_y1 &&
            x.textured == y.textured && (!x.textured || (x.texture == y.texture && x.tfx == y.tfx &&
            x.tcc == y.tcc && x.bilinear == y.bilinear && x.mip == y.mip && x.wms == y.wms && x.wmt == y.wmt && x.minu == y.minu &&
@@ -533,6 +535,7 @@ public:
     void TextureFromMemory(std::uint64_t key, const GsTextureDecode& decode) override;
     void ClutFromMemory(const GsClutLoad& load) override;
     void ClutRows(const std::uint32_t* clut, std::uint32_t rows) override;
+    void LetterBoxes(std::uint32_t first, const std::uint32_t* boxes, std::uint32_t count) override;
     bool CanShuffle() const override { return shuffle_pipeline_ != VK_NULL_HANDLE; }
     void ChannelShuffle(const GsShuffle& shuffle) override;
     bool CanRunEffects() const override { return effects_.ready(); }
@@ -1272,7 +1275,7 @@ bool VulkanGsRenderer::InitMemory(std::string* error) {
                                      VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     if (!DeviceBuffer(kLocalMemory, usage, &gsmem_, &gsmem_memory_) ||
         !DeviceBuffer(kLinear, usage, &linear_, &linear_memory_) ||
-        !DeviceBuffer(1024, usage, &clut_, &clut_memory_) ||
+        !DeviceBuffer(1024 + kLetterBoxes * 8, usage, &clut_, &clut_memory_) ||
         !DeviceBuffer(4096, usage, &tables_, &tables_memory_)) {
         if (error) *error = "no GPU memory for GS local memory";
         return false;
@@ -2735,6 +2738,15 @@ void VulkanGsRenderer::ClutRows(const std::uint32_t* clut, std::uint32_t rows) {
     });
 }
 
+void VulkanGsRenderer::LetterBoxes(std::uint32_t first, const std::uint32_t* boxes, std::uint32_t count) {
+    Flush();
+    g_.Record([&](VkCommandBuffer cmd) {
+        MemoryBarrier(cmd);
+        vkCmdUpdateBuffer(cmd, clut_, 1024 + VkDeviceSize(first) * 8, VkDeviceSize(count) * 8, boxes);
+        MemoryBarrier(cmd);
+    });
+}
+
 void VulkanGsRenderer::UploadTarget(std::uint32_t fbp, std::uint32_t fbw, std::uint32_t psm,
                                     const std::uint32_t* pixels, std::uint32_t width, std::uint32_t height) {
     Flush();                        // what is pending draws into the old contents first
@@ -3422,6 +3434,8 @@ void VulkanGsRenderer::Flush() {
     params.tw = state_.tw;
     params.th = state_.th;
     params.tex_format = source ? state_.tex_format : texture->replaced;     // gs.frag's Replaced
+    if (!source && !texture->replaced)                                      // gs.frag's Letters, Words
+        params.tex_format = (state_.letters & 0xFFFFu) << 16 | (state_.letters >> 16 & 0xFu) << 12;
     params.texa = (state_.ta0 & 0xFFu) | (state_.ta1 & 0xFFu) << 8 | (state_.aem ? 1u : 0u) << 16;
     params.image_size = (bound->pw() & 0xFFFFu) | bound->ph() << 16;
     params.scale = source ? source->scale : 1;

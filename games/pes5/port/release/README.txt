@@ -42,9 +42,9 @@ Alt+Enter switches between a window and fullscreen. For fullscreen as a borderle
 window, press Esc and choose it under Fullscreen. To leave the game, press Esc and
 choose Quit game: it asks first.
 
-Details, in the same settings, can be set to Improved: sharper grass far away,
-smooth edges and whole nets, with the game's own textures and colours. It asks
-more of the graphics card.
+Details, in the same settings, can be set to Improved: sharp letters, sharper grass
+far away, smooth edges and whole nets, with the game's own textures and colours. It
+asks more of the graphics card.
 
 You can move this folder where you like, but not to Program Files: the game keeps
 its saves and settings in it.

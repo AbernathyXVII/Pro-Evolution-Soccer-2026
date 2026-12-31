@@ -792,6 +792,14 @@ private:
     std::thread thread_;
 };
 
+// --setting KEY=VALUE: a scripted run's own (a wider picture), for this run.
+void ApplySettings(const Options& options) {
+    for (const std::string& setting : options.settings) {
+        const auto equals = setting.find('=');
+        if (equals != std::string::npos) RunSetting(setting.substr(0, equals), setting.substr(equals + 1));
+    }
+}
+
 }  // namespace
 
 int Run(const Options& options) {
@@ -823,11 +831,7 @@ int Run(const Options& options) {
     }
     g_fast_disc = options.fast_disc || (!options.virtual_time && SettingOn("fast_loading", g_fast_loading_default));
     if (g_fast_disc) std::fprintf(stderr, "[host] disc reads fast (no drive time)\n");
-    // --setting KEY=VALUE: a scripted run's own (a wider picture), for this run.
-    for (const std::string& setting : options.settings) {
-        const auto equals = setting.find('=');
-        if (equals != std::string::npos) RunSetting(setting.substr(0, equals), setting.substr(equals + 1));
-    }
+    ApplySettings(options);
     if (options.window) OpenWindow(L"PS2 port", 1280, 896);      // or the game's title (SetGameTitle)
     iop::SetTrace(options.iop_trace);
     gs::TheGs().trace = options.gs_trace;
@@ -980,6 +984,7 @@ int Main(int argc, char** argv) {
         else if (arg == "--vu-bench" && i + 1 < argc) options.vu_bench = argv[++i];
         else if (arg == "--gs-replay" && i + 2 < argc) {
             const std::string file = argv[++i], out = argv[++i];
+            ApplySettings(options);             // (those before it on the line)
             return GsReplay(file, out);
         }
         else if (arg == "--sample-from" && i + 1 < argc) {

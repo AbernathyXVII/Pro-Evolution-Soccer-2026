@@ -30,7 +30,8 @@ layout(set = 0, binding = 0) uniform sampler2D texture_image;
 layout(set = 0, binding = 1) uniform usampler2D texture_words;
 // The GPU's CLUT (decode.comp's), 256 entries as the GS expands them: a target
 // read as PSMT8H (tex_format 4) indexes it by its alpha byte.
-layout(std430, set = 1, binding = 0) readonly buffer Clut { uint clut[256]; };
+// Then the boxes of the words in a game's pictures (Words).
+layout(std430, set = 1, binding = 0) readonly buffer Clut { uint clut[256]; uvec2 boxes[]; };
 
 layout(push_constant) uniform Params {
     layout(offset = 16) uint textured;
@@ -48,7 +49,8 @@ layout(push_constant) uniform Params {
     uint wms, wmt;      // CLAMP: 0 REPEAT, 1 CLAMP, 2 REGION_CLAMP, 3 REGION_REPEAT
     uint minu, maxu, minv, maxv;
     uint tw, th;        // TEX0's size (0: the image's own)
-    uint tex_format;    // a target read as 0 32-bit, 1 24-bit, 2 16-bit texels, 4 PSMT8H through the CLUT
+    uint tex_format;    // a target read as 0 32-bit, 1 24-bit, 2 16-bit texels, 4 PSMT8H through the CLUT;
+                        // bits 8-11 Replaced's; 12-31 Letters' and Words'
     uint texa;          // TEXA: TA0 in bits 0-7, TA1 8-15, AEM 16
     uint image_size;    // the bound image's size in its pixels, width in bits 0-15, height 16-31 - not
                         // asked of the image (textureSize: a sampler's message per pixel on some GPUs)
@@ -70,7 +72,8 @@ layout(push_constant) uniform Params {
 // do, for every pixel). Everything by default: the shader as it is.
 layout(constant_id = 0) const uint kFeatures = 0xFFFFFFFFu;
 const uint kTextured = 1u, kReplaced = 2u, kMip = 4u, kLinear = 8u, kExpand = 16u, kFine = 32u, kSnap = 64u,
-           kFog = 128u, kAlphaTest = 256u, kPabe = 512u, kLogic = 1024u, kSixteen = 2048u;
+           kFog = 128u, kAlphaTest = 256u, kPabe = 512u, kLogic = 1024u, kSixteen = 2048u,
+           kLetters = 4096u, kWords = 8192u;
 bool Has(uint feature) { return (kFeatures & feature) != 0u; }
 const float kEdge = 1.0 / 16384.0;       // Sample's nudge past a texel's edge
 
@@ -422,6 +425,150 @@ vec4 Sample(vec2 uv) {
     return floor(c0 + (c1 - c0) * f + 0.5);
 }
 
+// The letters of a 2D picture drawn larger than it was made (GsDrawState's
+// letters): strokes a texel or two wide, all blur between the texels. Drawn as
+// shapes instead, at the target's own pixels: how much of each texel a letter
+// covers makes a smooth surface, and the letter is where that is over half -
+// `larger`, the pixels to a texel, how steep its edge.
+
+// The weights of the four texels around, f of the way from the second to the
+// third: a cubic through them (c its overshoot, 0.5 Catmull-Rom's), and the
+// B-spline (softer: not through them).
+vec4 Cubic(float f, float c) {
+    const float g = 1.0 - f;
+    return vec4(-c * f * g * g, ((2.0 - c) * f + c - 3.0) * f * f + 1.0,
+                ((2.0 - c) * g + c - 3.0) * g * g + 1.0, -c * g * f * f);
+}
+vec4 Spline(float f) {
+    const float g = 1.0 - f;
+    return vec4(g * g * g, (3.0 * f - 6.0) * f * f + 4.0, (3.0 * g - 6.0) * g * g + 4.0, f * f * f) / 6.0;
+}
+
+// A page of a font's: a texel's alpha says how much of it a letter covers
+// (tex_format bits 16-23: all of it; its CLUT lifts the thin parts, by bits
+// 13-15 in sixteenths, taken back here), half of the most near there where a
+// thin stroke covers none whole. An outline's texels (bits 24-31 their alpha;
+// the darker, where a letter's are the same) are where no letter is, all or
+// nothing: under the letters' edges too, its own edge where the softer surface
+// is over half.
+vec4 Letters(vec2 uv, float larger) {
+    const float whole = float((p.tex_format >> 16) & 255u), outline = float(p.tex_format >> 24);
+    const float lift = float((p.tex_format >> 13) & 7u) / 16.0;
+    const ivec2 i0 = ivec2(floor(uv - 0.5));
+    const vec2 f = uv - 0.5 - vec2(i0);
+    const ivec4 a = Neighbours(i0 - 1, 0), b = Neighbours(i0 + 1, 0);
+    const int xs[4] = int[4](a.x, a.y, b.x, b.y), ys[4] = int[4](a.z, a.w, b.z, b.w);
+    const vec4 wx = Cubic(f.x, 0.75), wy = Cubic(f.y, 0.75), sx = Spline(f.x), sy = Spline(f.y);
+    float cover[16], letter = 0.0, around = 0.0, lined = 0.0;
+    vec3 ink = vec3(0.0), edge = vec3(0.0);
+    for (int i = 0; i < 16; ++i) {
+        const vec4 t = Fetch(ivec2(xs[i & 3], ys[i >> 2]));
+        const bool line = outline != 0.0 && t.a == outline && (outline != whole || t.g < 128.0);
+        cover[i] = line ? 0.0 : max((t.a / whole - lift) / (1.0 - lift), 0.0);
+        letter += wx[i & 3] * wy[i >> 2] * cover[i];
+        around += sx[i & 3] * sy[i >> 2] * float(t.a != 0.0);
+        if (line) { edge = t.rgb; lined = outline; }
+        else if (t.a != 0.0) ink = t.rgb;
+    }
+    float most = 0.0;                   // the coverage's most in 3 x 3, between the four texels around
+    for (int n = 0; n < 4; ++n) {
+        const int at = 5 + (n & 1) + 4 * (n >> 1);
+        float m = 0.0;
+        for (int i = 0; i < 9; ++i) m = max(m, cover[at + (i % 3) - 1 + 4 * (i / 3 - 1)]);
+        most += ((n & 1) != 0 ? f.x : 1.0 - f.x) * ((n >> 1) != 0 ? f.y : 1.0 - f.y) * m;
+    }
+    letter = clamp((letter - 0.46 * clamp(most / 0.8, 0.4, 1.0)) * larger * 1.4 + 0.5, 0.0, 1.0) *
+             clamp(most / 0.5, 0.0, 1.0) * whole;
+    around = clamp((around - 0.5) * larger * 1.5 + 0.5, 0.0, 1.0);
+    const float under = (1.0 - letter / 128.0) * around * lined;
+    return vec4((ink * letter + edge * under) / max(letter + under, 1.0), letter + under);
+}
+
+// A picture with words in it (tex_format bit 12): in its boxes (bits 16-25 and
+// 13-15 the first of boxes[], 26-31 how many; x0, y0, x1, y1 in texels) its
+// letters are bright - or dark, a box's bit 24 - on whatever is under them: a
+// texel's part in them is where its brightness (its darkness) is between the
+// least and the most of the 5 x 5 around it. Their colour is that of the
+// texels wholly in them, and what is under them is left as it is: that of the
+// texels which are not. Bit 25: outlined, the alpha's own edge sharp too. The
+// box's texels alone are looked at: frames and lines beside the words stay as
+// they are.
+vec4 Words(vec2 uv, float larger, vec4 plain) {
+    uint kind = 0u;
+    ivec2 first = ivec2(0), last = ivec2(0);
+    bool within = false;
+    const uint place = ((p.tex_format >> 16) & 1023u) | ((p.tex_format >> 13) & 7u) << 10;
+    for (uint i = 0u; i < p.tex_format >> 26 && !within; ++i) {
+        const uvec2 box = boxes[place + i];
+        first = ivec2(box & 0xFFFu);
+        last = ivec2((box >> 12) & 0xFFFu) - 1;
+        kind = box.x >> 24;
+        within = all(greaterThanEqual(uv, vec2(first) + 0.5)) && all(lessThan(uv, vec2(last) + 0.5));
+    }
+    if (!within) return plain;
+    const ivec2 i0 = ivec2(floor(uv - 0.5));
+    const vec2 f = uv - 0.5 - vec2(i0);
+    vec4 t[36];                         // the colours times their alpha, 0-255 as they are
+    float s[36];                        // a texel's part in the letters
+    for (int i = 0; i < 36; ++i) {
+        vec4 c = Fetch(clamp(i0 + ivec2(i % 6, i / 6) - 2, first, last));
+        if (p.tcc == 0u) c.a = 128.0;
+        t[i] = vec4(c.rgb * c.a, c.a * 255.0) / 128.0;
+        s[i] = dot(t[i].rgb, vec3(0.3, 0.59, 0.11));
+        if ((kind & 1u) != 0u) s[i] = max(t[i].a - 1.3 * s[i], 0.0);
+    }
+    const vec4 wx = Cubic(f.x, 1.0), wy = Cubic(f.y, 1.0);
+    vec2 v = vec2(0.0);                 // the letters' surface here, and the alpha's
+    for (int i = 0; i < 16; ++i) {
+        const int at = 7 + (i & 3) + 6 * (i >> 2);
+        v += wx[i & 3] * wy[i >> 2] * vec2(s[at], t[at].a);
+    }
+    vec2 least = vec2(0.0), most = vec2(0.0);
+    vec4 ink = vec4(0.0), under = vec4(0.0);
+    float sharp = 0.0;                  // nothing to make sharp where all is much alike
+    for (int n = 0; n < 4; ++n) {
+        const int at = 14 + (n & 1) + 6 * (n >> 1);
+        vec2 lo = vec2(s[at], t[at].a), hi = lo;
+        for (int i = 0; i < 25; ++i) {
+            const int e = at + (i % 5) - 2 + 6 * (i / 5 - 2);
+            lo = min(lo, vec2(s[e], t[e].a));
+            hi = max(hi, vec2(s[e], t[e].a));
+        }
+        const float w = ((n & 1) != 0 ? f.x : 1.0 - f.x) * ((n >> 1) != 0 ? f.y : 1.0 - f.y);
+        const float apart = clamp((hi.x - lo.x) / 50.0 - 1.0, 0.0, 1.0);
+        vec4 a = vec4(0.0), b = vec4(0.0);
+        vec2 sum = vec2(0.0);
+        for (int i = 0; i < 25; ++i) {
+            const int e = at + (i % 5) - 2 + 6 * (i / 5 - 2);
+            const float part = (s[e] - lo.x) / max(hi.x - lo.x, 1.0);
+            vec2 k = vec2(part, 1.0 - part);
+            k *= k;
+            k *= k;
+            k = k * k + 1e-6;
+            if (abs(i % 5 - 2) > 1 || abs(i / 5 - 2) > 1) k.y = 0.0;
+            if (i == 12) k.y *= 4.0;
+            a += k.x * t[e];
+            b += k.y * t[e];
+            sum += k;
+        }
+        ink += w * a / sum.x;
+        under += w * b / sum.y;
+        least += w * lo;
+        most += w * hi;
+        sharp += w * apart;
+    }
+    const vec2 cover = clamp(((v - least) / max(most - least, 1.0) - 0.5) * larger + 0.5, 0.0, 1.0);
+    vec4 c = mix(under, ink, cover.x);
+    if ((kind & 2u) != 0u) {
+        const float rest = max(mix(least.y, most.y, cover.y) - ink.a * cover.x, 0.0);
+        c = vec4(ink.rgb * cover.x + under.rgb / max(under.a, 1.0) * rest, ink.a * cover.x + rest);
+    }
+    const float alpha = p.tcc != 0u ? plain.a : 128.0;
+    c = mix(vec4(plain.rgb * alpha, alpha * 255.0) / 128.0, c, sharp);
+    c.rgb *= c.a > 1.0 ? 255.0 / c.a : 0.0;
+    return min(vec4(c.rgb, p.tcc != 0u ? c.a * 128.0 / 255.0 : plain.a), 255.0);
+}
+
 #ifdef SINGLE_OUTPUT
 layout(location = 0) out vec4 colour;
 #else
@@ -485,6 +632,14 @@ void main() {
             t = vec4(0.0);
             for (int i = 0; i < taps; ++i) t += Sample(uv + ((i & 1) == 0 ? a : b) * (i < 2 ? 1.0 : -1.0));
             if (taps == 4) t = floor(t * 0.25 + 0.5);
+            const bool letters = Has(kLetters) && (p.tex_format & 0x1000u) == 0u && p.tex_format >> 16 != 0u;
+            const bool words = Has(kWords) && (p.tex_format & 0x1000u) != 0u;
+            if (letters || words) {
+                const vec2 r = coordinate.xy / coordinate.z * vec2(TextureSize());
+                const float larger = 1.0 / max(max(length(dFdx(r)), length(dFdy(r))), 1e-3);
+                if (larger > 1.0)
+                    t = floor(mix(t, words ? Words(uv, larger, t) : Letters(uv, larger), min(larger - 1.0, 1.0)) + 0.5);
+            }
         }
         vec3 product = floor(t.rgb * v.rgb / 128.0);
         if (p.tfx == 0u) {

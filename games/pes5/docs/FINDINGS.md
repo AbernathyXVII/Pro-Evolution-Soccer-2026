@@ -1040,12 +1040,38 @@ what the game already holds and adds nothing of its own:
   samples). The grass keeps its grain up to the far side instead of turning into one flat green, in the same colours.
 - The picture is drawn twice as large again in each direction and averaged down. Edges are smooth, and thin things such
   as a goal's net or the pitch's lines are whole.
+- The letters have sharp edges, in the menus and over a match (below).
 
 Between the two the pitch's mean colour moves by 2 or 3 levels in 255, and the panels do not change. There is no better
 model of a player to switch on: the game draws its most detailed one at every distance.
 
 A match on a GeForce RTX 4070 Ti at 2560x1440 stays at 120 pictures a second either way: the card is busy 10 to 25% of
 the time instead of 3 to 7%. The row can be changed in the middle of a match, at the cost of one picture.
+
+### Sharp letters
+
+The game's lettering was made for the PS2's 448 lines, with strokes one or two texels wide, so on a large screen it was
+mostly blur. The engine now draws the same letters as shapes, at the screen's own pixels (`SetGpuLetters`,
+engine/docs/GPU.md). No letter comes from anywhere but the player's disc. What is lettering is declared in
+`port/words.h`, which holds numbers only:
+
+- The two fonts, each known by the eight alphas of its colour table, whatever the colour. They write the names, the
+  menus and the messages.
+- 59 pictures of the menus and of the match with words drawn into them: headings, the buttons' names, the positions, the
+  numbers. The archives use a number for more than one picture, so a picture is known by the checksum of its texels: 179
+  of them, one a language where the words change. The words lie in 297 boxes. What is beside them in the picture, a
+  frame, an arrow or a crest, is drawn as before.
+- 30 signs, such as L1, START or a question mark. The game puts the signs a line needs together on a page as it goes,
+  and they are found there by their texels.
+
+The coloured shapes of the buttons, stars, cards, faces and trophies stay as they are, and so do the names and the
+numbers on the shirts of the 3D players. A dark letter on white keeps a faint halo of the original's blur.
+
+Seen in English, French, German, Spanish and Italian: the menus, the start's notices, the training's lessons, the
+formation's pages, the choice of the kickers and a match. With "Details" at `original` twelve recorded screens are the
+same byte for byte as before, and so are they at the PS2's own resolution with `improved`. In the menus, at 120 pictures
+a second on the same card and screen, the letters take it from 13-27% busy to 14-42%, and no picture comes late for
+them.
 
 ## 30, 60 or 120 pictures a second
 
