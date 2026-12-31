@@ -67,7 +67,7 @@ class TestCrestsMod(unittest.TestCase):
         self.assertEqual(sorted(key for key, _, _ in LIST if len(key) == 2), sorted(clubs))
         names = set(logos.LOGOS).union(*logos.COUNTRIES.values())
         self.assertEqual(sorted([key for key, _, _ in LIST if len(key) > 2] + list(crests_mod.SAME)), sorted(names))
-        self.assertEqual([key for key, _, _ in FINER], ["F%02X" % i for i in range(57)]
+        self.assertEqual([key for key, _, _ in FINER], ["F%02X" % i for i in range(108)]
                          + [club for club in ("%02X" % i for i in range(0x40, 0xC8)) if club not in clubs])
         self.assertLessEqual({crests_mod.SHORT, *crests_mod.SAME.values()}.union(*(getattr(crests_mod, name) for name in (
             "LOOSE", "CUT", "CLEAR", "RING", "PARTS", "UNDER", "SYMBOL", "ON_DISC"))), {key for key, _, _ in LIST + FINER})

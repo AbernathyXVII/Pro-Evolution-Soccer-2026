@@ -79,7 +79,7 @@ or off starts the game again, so it asks first. Save before.
 
 "Official crests and logos" is there from the start, off: the clubs' and the
 competitions' own, where the disc has made-up ones, and all of them, with the
-national teams' flags, finer than the disc's. The build took them from Wikipedia.
+flags, finer than the disc's. The build took them from Wikipedia.
 They belong to the clubs and to the competitions: do not share them.
 
 A mod of your own can have these, the first two made from your pictures with the

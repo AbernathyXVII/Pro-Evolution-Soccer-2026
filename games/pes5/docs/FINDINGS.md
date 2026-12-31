@@ -1191,8 +1191,8 @@ made in Edit stays, and nothing of a save changes.
   flags, the pitch, the score.
 - From +0x0C those entries have a head of 12 bytes for each group: how many pictures, where their palette is and where
   their table is. The table has 8 bytes for each: its number, u16, its packed size, u16, and where it is. The first
-  group is the flags, by the national team's number (0x00 to 0x38), then by the other nationalities of the players; the
-  second the crests, by the team's number less 0x40. The pixels are packed with zlib, in rows.
+  group is the flags, by the national team's number (0x00 to 0x38), then those of the players' other nationalities (to
+  0x6B) and three signs; the second the crests, by the team's number less 0x40. The pixels are packed with zlib, in rows.
 
 The crests belong to the clubs, so they are not in the repository. The game reads them from a mod's emblems.bin (see
 "Mods"), and a club that is not in it keeps the disc's emblem. tools/emblems.py makes the file from a folder of PNGs, with
@@ -1282,9 +1282,9 @@ about 250 rows, so it was four times too coarse. Since 2026-12-30 the mod has ea
   award banners and the trophies are as they were.
 - A crest is as fine as its picture on Wikipedia. Five are small there: Hannover 96's (150 pixels), the FA Cup's, the Copa
   del Rey's, the KNVB Beker's and the Eerste Divisie's.
-- Since 2026-12-31 also what the disc has right is finer: the crests of its 67 licensed clubs, the flags of the 57
-  national teams, and the logos of Serie A, the Eredivisie and LaLiga. The flags of the other nationalities of the
-  players are as they were.
+- Since 2026-12-31 also what the disc has right is finer: the crests of its 67 licensed clubs, the logos of Serie A, the
+  Eredivisie and LaLiga, and the 108 flags, the 57 national teams' and those of the players' other nationalities. EDIT,
+  Edit player, Nationality has them all, for a new player.
 - For those the small one stays the disc's: emblems.bin has only the clubs of clubs.h. The large one goes in the same box
   of the texture, in the disc's colours (large.py, `toned`), which are duller than the files': Germany's red is (185, 33,
   32) there. Each flat colour of the file takes the median of what the disc has in its places. If the places where the
@@ -1292,8 +1292,11 @@ about 250 rows, so it was four times too coarse. Since 2026-12-30 the mod has ea
   because then the drawing is another.
 - The files are the ones most like the disc's among those of Wikipedia. A few differ in what can hardly be read at 64 x
   64: Empoli's has 1920 for 1921, Parma's F.C. for A.C., Valencia's C.F. for C. de F., PSV's EST 1913, and Sparta's has a
-  white ground. What was simple to set right is in the recipe: Milan's star, Reggina's ball, Ascoli's ring, and eight
-  flags are cut to 3:2, not squeezed, so that their arms keep their shape.
+  white ground. What was simple to set right is in the recipe: Milan's star, Reggina's ball, Ascoli's ring, and 22
+  flags are cut to 3:2, not squeezed, so that their arms keep their shape. For that Moldova's, Guinea-Bissau's and
+  Canada's are put together again, with their bands as wide as the disc's.
+- The flags are those of 2005, as on the disc: Libya's is plain green. Two are not in its colours, because they are wrong
+  there: Guatemala's is light blue, not dark, and the stars of the Netherlands Antilles are white, not yellow.
 
 What the disc draws with a made-up logo or name inside is drawn again on the player's own disc's:
 

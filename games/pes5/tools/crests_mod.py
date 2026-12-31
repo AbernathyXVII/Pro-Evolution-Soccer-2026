@@ -5,7 +5,7 @@ them, with the flags, as fine as the screen.
     python games/pes5/tools/crests_mod.py "<disc image>" <game's folder>
 
 They belong to the clubs and to the competitions, so the repository has only the list of where each one is. The
-player's PC takes the pictures from Wikipedia, one every three seconds: thirteen minutes, once, at the end of build.py.
+player's PC takes the pictures from Wikipedia, one every three seconds: fifteen minutes, once, at the end of build.py.
 redrawn.py and relief.py put them, and the names, in what the disc has drawn with made-up ones. emblems.py and logos.py
 then make the mod, and large.py adds each as large as its picture is: also those that the disc has, in its own colours.
 A mod that has them already is left alone. A club or a competition whose picture can't be had keeps the disc's.
@@ -133,8 +133,8 @@ LaLiga|it|LFP La Liga.png
 """
 SAME = {"Serie B": "Serie A", "2. Bundesliga": "Bundesliga", "LaLiga 2": "LaLiga"}
 
-# The crests that are on the disc and the national teams' flags, by "F" and the team's number: the mod leaves the disc's
-# small ones, and large.py puts these in their place, in their colours.
+# The crests that are on the disc and the flags of 2005, by "F" and their number there: the mod leaves the disc's small
+# ones, and large.py puts these in their place, in their colours.
 SHARPER = """
 F00|en|Flag of Austria.svg
 F01|en|Flag of Belgium.svg
@@ -193,6 +193,57 @@ F35|en|Flag of Japan.svg
 F36|en|Flag of Saudi Arabia.svg
 F37|en|Flag of South Korea.svg
 F38|en|Flag of Australia.svg
+F39|en|Flag of Albania.svg
+F3A|en|Flag of Armenia.svg
+F3B|en|Flag of Belarus (1995–2012).svg
+F3C|en|Flag of Bosnia and Herzegovina.svg
+F3D|en|Flag of Cyprus (1960–2006).svg
+F3E|en|Flag of Georgia.svg
+F3F|en|Flag of Estonia.svg
+F40|en|Flag of the Faroe Islands.svg
+F41|en|Flag of Iceland.svg
+F42|en|Flag of Israel.svg
+F43|en|Flag of Lithuania.svg
+F44|en|Flag of Luxembourg.svg
+F45|en|Flag of North Macedonia.svg
+F46|en|Flag of Moldova.svg
+F47|en|Flag of Algeria.svg
+F48|en|Flag of Angola.svg
+F49|en|Flag of Burkina Faso.svg
+F4A|en|Flag of Cape Verde.svg
+F4B|en|Flag of the Republic of the Congo.svg
+F4C|en|Flag of the Democratic Republic of the Congo (1997–2003).svg
+F4D|en|Flag of Egypt.svg
+F4E|en|Flag of Equatorial Guinea.svg
+F4F|en|Flag of Gabon.svg
+F50|en|Flag of The Gambia.svg
+F51|en|Flag of Ghana.svg
+F52|en|Flag of Guinea.svg
+F53|en|Flag of Guinea-Bissau.svg
+F54|en|Flag of Liberia.svg
+F55|en|Flag of Libya (1977–2011).svg
+F56|en|Flag of Mali.svg
+F57|en|Flag of Mauritius.svg
+F58|en|Flag of Mozambique.svg
+F59|en|Flag of Namibia.svg
+F5A|en|Flag of Sierra Leone.svg
+F5B|en|Flag of Togo.svg
+F5C|en|Flag of Zambia.svg
+F5D|en|Flag of Zimbabwe.svg
+F5E|en|Flag of Canada.svg
+F5F|en|Flag of Grenada.svg
+F60|en|Unofficial flag of Guadeloupe (local).svg
+F61|en|Flag of Guatemala.svg
+F62|en|Flag of Honduras (1949–2022).svg
+F63|en|Flag of Jamaica.svg
+F64|en|Snake Flag of Martinique.svg
+F65|en|Flag of the Netherlands Antilles (1986–2010).svg
+F66|en|Flag of Panama.svg
+F67|en|Flag of Trinidad and Tobago.svg
+F68|en|Bandera de Bolivia (Estado).svg
+F69|en|Flag of Guyana.svg
+F6A|en|Flag of Uzbekistan.svg
+F6B|en|Flag of New Zealand.svg
 40|fr|Logo Arsenal FC 2002.svg
 46|en|Chelsea FC.svg
 7A|de|AC Milan Logo.svg
@@ -271,12 +322,20 @@ LOOSE = {
     "Europa League": (150, 325, 230, 425, 330), "98": (3000, 0, 0, 500, 60),
 }
 # The flags whose arms would be flattened if it were the whole that became 3:2: the first of the columns that make it so.
-CUT = {"F03": 62, "F06": 25, "F10": 62, "F19": 35, "F1C": -125, "F27": 50, "F2F": 47, "F34": 35}
+CUT = {
+    "F03": 62, "F06": 25, "F10": 62, "F19": 35, "F1C": -125, "F27": 50, "F2F": 47, "F34": 35, "F39": -18, "F3B": 0, "F3C": 62,
+    "F3D": 19, "F40": -5, "F41": -5, "F42": -23, "F45": 62, "F54": 0, "F5B": 0, "F5D": 0, "F62": 62, "F67": 25, "F6A": 16,
+}
 CLEAR = {"95": 0, "LaLiga": 400}                            # whose white is seen through on the disc, from that row on
 RING = {"7C": (170.5, 236)}                                 # so far from its middle, white with gold letters: grey and white
 # Set out as on the disc: the side, and from what box of the file each part is, where it goes and how large.
 PARTS = {
     "7A": (1107, [((0, 0, 500, 821), 0, 286, 500, 821)]), "92": (528, [((0, 0, 500, 501), 14, 14, 500, 501)]),
+    # flags twice as wide as high: the bands as far as on the disc, the arms not flattened
+    "F46": (600, [((191, 0, 312, 250), 203, 0, 194, 400), ((0, 0, 500, 250), 0, 0, 600, 400)]),
+    "F53": (600, [((30, 0, 137, 250), 14, 0, 171, 400), ((0, 0, 500, 250), 0, 0, 600, 400)]),
+    "F5E": (600, [((150, 16, 350, 236), 164, 51, 272, 299), ((0, 0, 125, 250), 0, 0, 150, 400),
+                  ((375, 0, 500, 250), 450, 0, 150, 400), ((127, 0, 145, 250), 150, 0, 300, 400)]),
     "Eredivisie": (587, [((0, 0, 500, 266), 41, 42, 500, 266)]),
     "LaLiga": (750, [((0, 1, 369, 371), 0, 0, 369, 370), ((71, 400, 291, 521), 429, 103, 321, 175)]),
 }
@@ -485,7 +544,7 @@ def main(image: str, game: str) -> int:
     official, sharper = ({line.split("|")[0]: tuple(line.split("|")[1:]) for line in lines.split("\n") if line}
                          for lines in (PICTURES, SHARPER))
     pictures = {**official, **sharper}
-    print("\nThe mod '%s': taking its pictures from Wikipedia (13 minutes, the first time)..." % NAME, flush=True)
+    print("\nThe mod '%s': taking its pictures from Wikipedia (15 minutes, the first time)..." % NAME, flush=True)
     try:
         missing = take(list(pictures.values()))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
