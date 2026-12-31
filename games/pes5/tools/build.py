@@ -94,6 +94,30 @@ def translate(part: str) -> str:
     return part
 
 
+def date_sources(folders, record: str) -> None:
+    """The compiler goes by dates: it builds again what is newer than its last work. A file from the installer's zip has
+    the hour that was made, maybe before it, or still to come further west. So each source gets the date its content was
+    first seen here, kept in `record`."""
+    known = {}
+    if os.path.exists(record):
+        with open(record, encoding="utf-8") as handle:
+            known = json.load(handle)
+    now, seen = time.time_ns(), {}
+    for folder in folders:
+        for directory, _folders, names in os.walk(folder):
+            for path in (os.path.join(directory, name) for name in names):
+                with open(path, "rb") as handle:
+                    content = hashlib.sha256(handle.read()).hexdigest()
+                old, date = known.get(path, (None, None))
+                if old != content:
+                    date = now if known else min(now, os.stat(path).st_mtime_ns)
+                os.utime(path, ns=(date, date))
+                seen[path] = content, date
+    os.makedirs(os.path.dirname(record), exist_ok=True)
+    with open(record, "w", encoding="utf-8") as handle:
+        json.dump(seen, handle)
+
+
 def main(argv) -> int:
     started = time.time()
     check_pc()
@@ -115,6 +139,8 @@ def main(argv) -> int:
 
     print("\nCompiling it (this is the long part: leave the PC on)...", flush=True)
     os.environ["PS2_COMPILER"] = "msvc"         # what the game has been tried with
+    date_sources([os.path.join(ROOT, "engine"), os.path.join(GAME, "port")],
+                 os.path.join(GAME, "build", "sources.json"))
     executable = port.build(game, generated)
     os.makedirs(PLAY, exist_ok=True)
     try:

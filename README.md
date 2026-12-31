@@ -1,5 +1,7 @@
 # Pro Evolution Soccer 2026
 
+## [DOWNLOAD HERE](https://github.com/AbernathyXVII/Pro-Evolution-Soccer-2026/releases/latest/download/Pro-Evolution-Soccer-2026-Installer.zip)
+
 An unofficial, fan-made PC port of *Pro Evolution Soccer 5* for PlayStation 2. The game's program is translated from the
 PS2's machine code to C++ and compiled for Windows, so it runs without an emulator.
 
@@ -29,7 +31,7 @@ Spanish (SLES-53544). What the tools take from it stays on your PC.
 
 ## Build the game from your disc
 
-There is no download of the game, because it would hold the disc's program: each player builds their own.
+The download is an installer, not the game, which would hold the disc's program: each player builds their own.
 
 You need Windows 10 or 11 (64-bit), a processor with AVX2, a graphics card with a Vulkan 1.3 driver, 10 GB of free space
 (most of it for the compiler) and your disc image. You also need three free programs. These commands, in a PowerShell
@@ -43,13 +45,10 @@ winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passi
 
 Then:
 
-1. Open a new PowerShell window, and download this repository to a folder with a short path, such as `C:\PES5`:
-
-   ```powershell
-   git clone https://github.com/AbernathyXVII/Pro-Evolution-Soccer-2026 C:\PES5
-   ```
-
-2. In that folder, drop your disc image on `build.bat`, or double click it and choose the image.
+1. Extract the installer, the download at the top of this page. The folder in it, `PES2026`, can go anywhere with a
+   short path, such as `C:\`.
+2. In that folder, drop your disc image on `build.bat`, or double click it and choose the image. If Windows warns about
+   a file from the Internet, choose *Run*, or *More info* and then *Run anyway*.
 3. Wait. It took 25 minutes on the PC it was tried on, and a slower one can take over an hour. If it stops, start it
    again: it goes on from there.
 4. The game is in the new folder `PES5`. Run `pes5.exe`; the `README.txt` beside it has the controls. You can play while
@@ -57,8 +56,9 @@ Then:
 
 **Don't share `pes5.exe`: it holds the game's program, translated.**
 
-To update the game, run `git -C C:\PES5 pull` and build again: only what changed is compiled. Your saves and settings,
-in the folder `PES5`, stay as they are.
+To update the game, extract the new installer over the old folder and build again: only what changed is compiled. Your
+saves and settings, in the folder `PES5`, stay as they are. A `git clone` of this repository, updated with `git pull`,
+does just as well.
 
 ## What is here
 
